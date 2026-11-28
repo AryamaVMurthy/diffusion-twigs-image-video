@@ -1,0 +1,18 @@
+# Shared recipe (plan §5, D16)
+steps: 4000
+batch: 32
+lr_lora: 1.0e-4
+lr_new: 3.0e-4
+weight_decay: 0.01
+warmup: 200
+grad_clip: 1.0
+seed: 0
+lora_rank: 8
+twig_w: 0.25
+t_scheme: shifted_logit_normal
+p_empty: 0.1
+p_partial: 0.3
+ckpt_steps: [1000, 2000, 4000]
+log_every: 10
+gradscale_every: 100
+twigs: [seg, depth, box]

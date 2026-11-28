@@ -1,0 +1,11 @@
+Bayes trunk + self-computed stem: max |v1 - v0| coefficient = 0.0
+s2 = Var(y_t | view) = 0.4620
+                                                                        case   w_pred  w_projection  w_sweep  mse_w0  mse_w1  mse_wstar
+0                                                  oracle fed, trained clean   1.0000        0.9889     0.99  6.9324  6.7764     6.7763
+1                                      fed noise eps_f=0.5·s2, trained clean   0.6667        0.6580     0.66  6.9324  6.8569     6.8290
+2                                      fed noise eps_f=2.0·s2, trained clean   0.3333        0.3286     0.33  6.9324  7.0958     6.8810
+3                                         oracle fed, trained with eps_tr=s2   2.0000        1.9778     1.98  6.9324  6.8145     6.7763
+4                               fed eps_f=s2, trained eps_tr=s2 (loop-aware)   1.0000        0.9867     0.99  6.9324  6.8550     6.8550
+5                                                              shuffled stem   0.0000       -0.0050    -0.01  6.9324  7.1494     6.9324
+6  routing: clean-stem branch (GT list), fed twig x0-estimate E[y0|x_t,text]   1.0717        1.0729     1.07  7.8714  7.6817     7.6809
+7             routing: noisy-state branch, fed twig estimate E[y_t|x_t,text]  11.5772       11.5901    11.59  7.8714  7.8399     7.6809

@@ -1,0 +1,3 @@
+base: /root/configs/base.yaml
+name: B
+variant: B

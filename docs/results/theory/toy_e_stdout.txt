@@ -1,0 +1,42 @@
+Delta monotone decreasing in t_y: True | increasing in t_x at fixed t_y: True
+   gamma  t_peak  max_delta  delta_at_0p9
+0    0.5    0.66     0.1298        0.0221
+1    1.0    0.64     0.5792        0.0925
+2    2.0    0.68     2.1600        0.3965
+3    4.0    0.74     4.8570        1.6553
+                                  setting  gamma   var_x   var_y    corr      W2
+0                          exact networks  0.125  0.9989  0.9988  0.8000  0.0008
+1                          exact networks  0.250  0.9989  0.9989  0.8000  0.0008
+2                          exact networks  0.500  0.9990  0.9990  0.8000  0.0007
+3                          exact networks  1.000  0.9987  0.9987  0.8000  0.0010
+4                          exact networks  2.000  0.9990  0.9990  0.8000  0.0007
+5                          exact networks  4.000  0.9989  0.9989  0.8000  0.0008
+6                          exact networks  8.000  0.9988  0.9989  0.8000  0.0008
+7                  trunk cannot read stem  0.125  0.9989  0.9475  0.7853  0.0315
+8                  trunk cannot read stem  0.250  0.9989  0.9021  0.7638  0.0645
+9                  trunk cannot read stem  0.500  0.9991  0.8388  0.6974  0.1365
+10                 trunk cannot read stem  1.000  0.9987  0.8173  0.5165  0.2813
+11                 trunk cannot read stem  2.000  0.9991  0.9007  0.2721  0.4555
+12                 trunk cannot read stem  4.000  0.9990  0.9710  0.1248  0.5615
+13                 trunk cannot read stem  8.000  0.9989  0.9924  0.0587  0.6087
+14                 stem cannot read trunk  0.125  0.9924  0.9989  0.0587  0.6087
+15                 stem cannot read trunk  0.250  0.9710  0.9990  0.1248  0.5615
+16                 stem cannot read trunk  0.500  0.9007  0.9991  0.2721  0.4555
+17                 stem cannot read trunk  1.000  0.8173  0.9987  0.5165  0.2813
+18                 stem cannot read trunk  2.000  0.8388  0.9991  0.6974  0.1365
+19                 stem cannot read trunk  4.000  0.9021  0.9989  0.7638  0.0645
+20                 stem cannot read trunk  8.000  0.9475  0.9989  0.7853  0.0315
+21  both read through noisy pathway (σ=1)  0.125  0.9972  0.9676  0.3808  0.3770
+22  both read through noisy pathway (σ=1)  0.250  0.9930  0.9507  0.3565  0.3946
+23  both read through noisy pathway (σ=1)  0.500  0.9809  0.9444  0.3205  0.4205
+24  both read through noisy pathway (σ=1)  1.000  0.9590  0.9590  0.3007  0.4344
+25  both read through noisy pathway (σ=1)  2.000  0.9444  0.9809  0.3205  0.4205
+26  both read through noisy pathway (σ=1)  4.000  0.9507  0.9930  0.3565  0.3946
+27  both read through noisy pathway (σ=1)  8.000  0.9676  0.9972  0.3808  0.3770
+28  trunk pathway σ=2, stem pathway σ=0.5  0.125  0.9986  0.9512  0.6146  0.1880
+29  trunk pathway σ=2, stem pathway σ=0.5  0.250  0.9981  0.9152  0.5794  0.2204
+30  trunk pathway σ=2, stem pathway σ=0.5  0.500  0.9967  0.8804  0.4993  0.2876
+31  trunk pathway σ=2, stem pathway σ=0.5  1.000  0.9929  0.8900  0.3685  0.3858
+32  trunk pathway σ=2, stem pathway σ=0.5  2.000  0.9876  0.9454  0.2526  0.4697
+33  trunk pathway σ=2, stem pathway σ=0.5  4.000  0.9848  0.9826  0.1976  0.5103
+34  trunk pathway σ=2, stem pathway σ=0.5  8.000  0.9877  0.9948  0.1776  0.5253

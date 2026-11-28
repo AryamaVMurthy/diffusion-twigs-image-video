@@ -1,0 +1,14 @@
+# R5 T-C: T-B + continuous twig feedback (co-evolving seg/depth stem states injected at blocks 0/9/18)
+base: /root/configs/base.yaml
+name: TC
+variant: C
+twigs: [seg, depth]
+twig_stopgrad: true
+hints: true
+class_emb: true
+class_text: true
+class_text_append: true
+mods: [text, seg, depth]
+list_dropout: 0.5
+steps: 6000
+ckpt_steps: [2000, 4000, 6000]

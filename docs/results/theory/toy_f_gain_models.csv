@@ -1,0 +1,8 @@
+model,kN,kP,pred_pres_sample,obs_pres_sample,pred,obs,c_fp,implied_sr_seg_union,implied_sr_pres_sample,count_recall_seg_union,count_recall_pres_sample
+additive linear (missed area),-0.8118075309605566,1.5170667007498273,-3.2548734064597404,0.46,,,,,,,
+additive linear (missed count),-6.322365388795453,5.634758615526228,-13.983374445753121,0.46,,,,,,,
+information (seg_union),,,,,0.6559505523990997,0.42,,,,,
+information (pres_sample_union),,,,,0.0632264648548844,0.46,,,,,
+information (shuffled),,,,,0.0005805260582560209,-0.15,,,,,
+salient recall + FP cost (sr_shuffled=0.0),,,,,,,0.026049581035905003,0.23157895799656508,0.3276548612254006,0.5784034953880297,0.4353699979194119
+salient recall + FP cost (sr_shuffled=0.05),,,,,,,0.04471844744497026,0.2575438778941034,0.4091408451036044,0.5784034953880297,0.4353699979194119

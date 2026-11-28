@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+/results/
+*.pt
+*.safetensors
+.pytest_cache/
+.playwright-mcp/
+GIT_SHA

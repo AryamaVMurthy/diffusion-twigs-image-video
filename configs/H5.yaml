@@ -1,0 +1,9 @@
+base: /root/configs/base.yaml
+name: H5
+variant: A
+hints: true
+class_emb: true
+class_text: true
+cnet_blocks: 7
+steps: 6000
+ckpt_steps: [2000, 4000, 6000]

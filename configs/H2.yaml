@@ -1,0 +1,7 @@
+base: /root/configs/base.yaml
+name: H2
+variant: A
+hints: true
+class_emb: true
+steps: 6000
+ckpt_steps: [2000, 4000, 6000]

@@ -1,0 +1,20 @@
+# Versions used on the GPU cluster (scripts/turing/setup.sh). Install torch first for your CUDA, e.g.
+#   pip install "torch==2.14.1" torchvision --index-url https://download.pytorch.org/whl/cu126
+diffusers==0.43.0
+transformers==5.24.1
+peft==0.22.0
+accelerate==1.16.0
+safetensors==0.8.0
+scipy==1.18.1
+numpy==2.5.4
+pandas==3.1.1
+pillow==13.0.0
+pyyaml==6.0.4
+sentencepiece==0.2.3
+huggingface-hub==2.4.0
+protobuf
+torch-fidelity
+torchmetrics
+lpips==0.1.4
+matplotlib
+pytest

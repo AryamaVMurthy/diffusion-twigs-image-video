@@ -1,0 +1,14 @@
+# R5 T-B: H6 (no boxes) + stop-gradient seg/depth twig heads + class-list dropout (no continuous feedback)
+base: /root/configs/base.yaml
+name: TB
+variant: B
+twigs: [seg, depth]
+twig_stopgrad: true
+hints: true
+class_emb: true
+class_text: true
+class_text_append: true
+mods: [text, seg, depth]
+list_dropout: 0.5
+steps: 6000
+ckpt_steps: [2000, 4000, 6000]

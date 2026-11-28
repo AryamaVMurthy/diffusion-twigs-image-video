@@ -1,0 +1,4 @@
+readout,empirical_best_t_s_W1,best_W1,predicted_t_s_integrated,first_t_where_loop_hurts,predicted_t_s_KLbound,empirical_best_t_s_KL
+hard,0.6,0.11652348175699707,0.58,0.6,0.6,0.6
+noisy,0.75,0.023463694305891424,0.02,0.02,0.75,0.75
+sample,0.9,0.006902253828892949,,,0.95,0.9

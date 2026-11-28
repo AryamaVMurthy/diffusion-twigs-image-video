@@ -1,0 +1,16 @@
+# R5 T-L: T-B + loop-aware training (own twig layout routed as a partial seg condition on seg-absent rows)
+base: /root/configs/base.yaml
+name: TL
+variant: B
+twigs: [seg, depth]
+twig_stopgrad: true
+hints: true
+class_emb: true
+class_text: true
+class_text_append: true
+mods: [text, seg, depth]
+list_dropout: 0.5
+steps: 2000
+ckpt_steps: [1000, 2000]
+route_p: 0.5
+warmup: 50

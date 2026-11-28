@@ -1,0 +1,211 @@
+<title>Image Twigs Inspection</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical post-mortem for the person who ran the study
+   IDEA a newspaper graphics-desk investigation: finding first, then evidence plates, then diagnosis
+   PICTURE a dot-and-whisker plate of the five trained variants on four headline metrics
+   COLOUR pale pink ground, ink, teal for B-family, claret for C-family, grey for A
+   TYPE Libre Franklin 800 display + Libre Franklin text
+   LAYOUT title + finding + key figures across the top, the variant plate full width beneath; evidence plates full width below */
+:root{color-scheme:light dark;--bg:light-dark(#ffe9e3,#1c1512);--card:light-dark(#fff7f4,#261d19);--ink:light-dark(#1a1817,#f2e9e4);--mute:light-dark(#5d544f,#b8aaa2);--rule:light-dark(#e3c4bb,#4a3a33);--teal:light-dark(#0d7680,#4fb3bc);--claret:light-dark(#990f3d,#e0507e);--grey:light-dark(#77706b,#a59990);--tealL:light-dark(#62b3ba,#2f7d84);--claL:light-dark(#d4748f,#9c3a5a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.58 "Libre Franklin",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,4.6vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;max-width:22ch}
+h2{font-weight:800;font-size:clamp(23px,2.6vw,31px);line-height:1.12;letter-spacing:-.015em;margin:0 0 12px;max-width:34ch}
+h3{font-size:18px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.lede{font-size:18px;max-width:70ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5em,1fr));gap:10px;margin:20px 0 6px}
+.kpi{background:var(--card);border:1px solid var(--rule);padding:12px 14px}
+.kpi b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+.kpi span{font-size:14px;color:var(--mute)}
+.plate{background:var(--card);border:1px solid var(--rule);padding:16px 16px 10px;margin-top:18px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px 26px}
+.metric h4{margin:0 0 2px;font-size:15px}.metric small{color:var(--mute);font-size:13px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) 58px;align-items:center;gap:8px;height:26px;font-size:14px}
+.track{position:relative;height:100%}
+.track::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px dotted var(--rule)}
+.ci{position:absolute;top:50%;height:2px;transform:translateY(-50%)}
+.dot{position:absolute;top:50%;width:11px;height:11px;border-radius:50%;transform:translate(-50%,-50%)}
+.val{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--mute);margin:8px 0 2px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+figure{margin:18px 0 6px}
+figure img{display:block;width:100%;height:auto;border:1px solid var(--rule);background:#111}
+figcaption{font-size:14px;color:var(--mute);margin-top:6px;max-width:90ch}
+.obs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px;margin:14px 0}
+.obs div{background:var(--card);border:1px solid var(--rule);padding:12px 14px;font-size:15px}
+.obs b{display:block;margin-bottom:3px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--rule);padding:7px 8px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-weight:600}
+.hi{color:var(--claret);font-weight:600}.ok{color:var(--teal);font-weight:600}
+.alt{background:light-dark(#fbd8cf,#2a1f1b)}
+ol.steps{padding-left:22px;max-width:80ch}ol.steps li{margin-bottom:10px}
+details{margin:12px 0}summary{cursor:pointer;font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;align-items:start}
+.foot{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.kpi b{font-size:22px}}
+</style>
+
+<header class="band"><div class="wrap">
+<h1>Twig feedback is used, but it carries no new information</h1>
+<p class="lede">Across 200 held-out COCO images and all 15 condition subsets, feeding the evolving seg/depth/box twigs back into Sana (C) matches the no-feedback heads (B) and never beats the plain adapter baseline (A). The images show why: the twigs are a <em>readout</em> of the trunk, layout is settled by step 5 while the twigs are still noise, and the segmentation and box twigs are poor copies of the very maps they are meant to supply.</p>
+<div class="kpis">
+<div class="kpi"><b>−0.006</b><span>mIoU, C − B (n.s.)</span></div>
+<div class="kpi"><b class="hi">−0.031</b><span>mIoU, B − A (significant)</span></div>
+<div class="kpi"><b class="ok">≈ 0</b><span>B_sg − A: stop-gradient fixes it</span></div>
+<div class="kpi"><b>0.84 vs 0.84</b><span>image-to-own-twig depth ρ, B vs C</span></div>
+<div class="kpi"><b>$23.82</b><span>total Modal compute, $0 billed</span></div>
+</div>
+<div class="plate">
+<div class="legend"><span><i style="background:var(--grey)"></i>A adapters only</span><span><i style="background:var(--teal)"></i>B aux heads</span><span><i style="background:var(--claret)"></i>C Image Twigs</span><span><i style="background:var(--tealL)"></i>B_sg stop-grad</span><span><i style="background:var(--claL)"></i>C_sg stop-grad</span></div>
+<div class="mgrid" id="plate"></div>
+<p class="foot" style="margin-top:8px">Dots are point estimates; whiskers are 95% paired-bootstrap intervals over image IDs. Each image is averaged over the subsets that supply the modality. Real-image ceilings: CLIP 25.8, mIoU 0.63, depth ρ 0.90, box recall 0.69.</p>
+</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>The spatial conditions control layout; text controls what things are</h2>
+<p>Each sheet shows one test image. Rows are condition subsets and columns are the five trained variants at the same seed. Every variant gets the geometry right whenever seg or depth is supplied. The variants differ from each other far less than the condition subsets do.</p>
+<figure><img src="img/img_57149.jpg" alt="Railroad crossing: reference, supplied conditions and five variants for six condition subsets" loading="lazy"><figcaption>57149, “A school bus and a silver car waiting at a railroad crossing”. With seg, depth or boxes alone, the silver car and grey train both come out saturated red. With all four conditions, school-bus yellow leaks onto the car. Text-only images are almost identical for A/B/C/B_sg because the adapters stay silent when no spatial condition is given.</figcaption></figure>
+<div class="obs">
+<div><b>Geometry is followed</b>The car is bottom-centre and the train across the middle in every seg/depth row and every variant. Depth Spearman reaches 0.88 against a real-image ceiling of 0.90.</div>
+<div><b>Classes come from text</b>Seg-only renders the bed as a sofa (460333) and the black cat as a beige animal (245764). Seg-only mIoU is 0.24; adding text raises it to 0.44.</div>
+<div><b>Boxes alone lose semantics</b>A single “airplane” box yields a city waterfront (189828), and a toilet box yields a lawn (581615). Box-only recall is 0.12, against 0.40 with all four conditions.</div>
+</div>
+<figure><img src="img/img_460333.jpg" alt="Bedroom scene across subsets and variants" loading="lazy"><figcaption>460333, “A young boy sitting on a bed”. The layout holds across every row. Without text the bed becomes a sofa and depth-only turns the boy into tabletop objects. With text, all five variants are near-identical.</figcaption></figure>
+<details><summary>Six more image sheets</summary>
+<figure><img src="img/img_189828.jpg" alt="Airplane and tree" loading="lazy"><figcaption>189828: C beat B by 0.86 pixel accuracy here, yet the pictures differ only in sky tint (C pale grey, B lilac), which flips Mask2Former's classes. The white photo border is void in the seg map and is drawn as a black frame.</figcaption></figure>
+<figure><img src="img/img_222455.jpg" alt="Microwave close-up" loading="lazy"><figcaption>222455: C lost to B by 0.77 here. A mostly void, over-exposed close-up: C turns the microwave door into cabinet panels while B keeps glass.</figcaption></figure>
+<figure><img src="img/img_581615.jpg" alt="Urinal stall" loading="lazy"><figcaption>581615: seg-only scores 0.0 even though the layout is right. The partitions are void in the reference and are rendered as dark red curtains, so the evaluator's wall classes never match.</figcaption></figure>
+<figure><img src="img/img_29984.jpg" alt="People wading" loading="lazy"><figcaption>29984: people wading by a green beach umbrella. The swimmers become dark silhouettes, the green umbrella turns red without text (and pink, white or coral across variants with all four conditions), and box-only produces an unrelated street scene.</figcaption></figure>
+<figure><img src="img/img_230450.jpg" alt="Parking meters by a building site" loading="lazy"><figcaption>230450: parking meters by a building site. With seg or depth but no text, the meters are drawn as red-robed people; with text they become actual meters. Text-only gives the construction site but no meters.</figcaption></figure>
+<figure><img src="img/img_193429.jpg" alt="Snowboarder sitting on snow" loading="lazy"><figcaption>193429, a seated snowboarder: one of the largest C-worse-than-B cases. The white board is rendered black in every conditioned row, and seg-only adds garbled lettering. Under text-only, C and C_sg choose a different, smaller-figure composition from the same noise; with conditions all variants converge.</figcaption></figure>
+</details>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>The twigs mirror the image they ride along with, not the conditions</h2>
+<div class="two">
+<div>
+<p>Each twig head reads Sana's final hidden state plus its own noisy state, so its prediction describes the picture currently being formed. Running Mask2Former and Depth Pro on the 2,400 generated images and comparing them with each model's own final twig maps confirms this:</p>
+<div class="scroll"><table>
+<thead><tr><th>text only (all twigs imagined)</th><th>B</th><th>C</th><th>B_sg</th><th>C_sg</th></tr></thead>
+<tbody>
+<tr><td>depth ρ: image vs own twig</td><td>0.84</td><td>0.84</td><td>0.71</td><td>0.69</td></tr>
+<tr><td>depth ρ: image vs another image's twig</td><td>0.46</td><td>0.43</td><td>0.39</td><td>0.37</td></tr>
+<tr><td>seg cells: image vs own twig</td><td>0.46</td><td>0.50</td><td>0.44</td><td>0.44</td></tr>
+<tr><td>seg cells: image vs another twig</td><td>0.23</td><td>0.23</td><td>0.22</td><td>0.20</td></tr>
+</tbody>
+<thead><tr><th>text + seg (seg supplied)</th><th>B</th><th>C</th><th>B_sg</th><th>C_sg</th></tr></thead>
+<tbody>
+<tr><td>seg twig vs ground truth</td><td>0.50</td><td>0.51</td><td>0.49</td><td>0.45</td></tr>
+<tr><td>generated image vs ground truth</td><td>0.75</td><td>0.76</td><td>0.76</td><td>0.76</td></tr>
+</tbody>
+<thead><tr><th>all four supplied</th><th>B</th><th>C</th><th>B_sg</th><th>C_sg</th></tr></thead>
+<tbody><tr><td>depth twig vs ground truth ρ</td><td>0.94</td><td>0.96</td><td>0.90</td><td>0.90</td></tr></tbody>
+</table></div>
+<p style="margin-top:12px">B is already as consistent with its own twigs as C is, so closing the loop adds nothing the trunk did not already know. The seg twig reproduces the supplied map <em>worse</em> than the image does (0.50 vs 0.75), so the feedback is a degraded copy of a condition the trunk already has. Depth is the exception: its twig is accurate (ρ 0.94–0.96), and depth is where the small C_sg gain appeared (+0.006 ρ, n.s.).</p>
+</div>
+<figure style="margin-top:0"><img src="img/twig_57149.jpg" alt="Ground-truth maps and final twig maps for B, C and C_sg" loading="lazy"><figcaption>Final twig maps for 57149 (top row is ground truth). The seg twig gets stuff classes (sky, road) but labels the car and train as a generic class. The box twig is nearly black even when boxes are supplied. The depth twig is clean.</figcaption></figure>
+</div>
+<details><summary>Three more twig sheets</summary>
+<div class="two">
+<figure><img src="img/twig_460333.jpg" alt="Twig maps, bedroom" loading="lazy"><figcaption>460333: under text-only the box twig lights up exactly where the generated boy sits; with seg supplied, the seg twig still has no bed class.</figcaption></figure>
+<figure><img src="img/twig_189828.jpg" alt="Twig maps, airplane" loading="lazy"><figcaption>189828: sky and vegetation are captured; the aeroplane is a few cells of noise.</figcaption></figure>
+<figure><img src="img/twig_222455.jpg" alt="Twig maps, microwave" loading="lazy"><figcaption>222455: a mostly void scene, where the twigs collapse to frequent classes.</figcaption></figure>
+</div>
+</details>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Layout is decided in the first quarter of sampling, while the twigs are still noise</h2>
+<figure><img src="img/trajectory.jpg" alt="Clean-estimate RGB and seg twig at steps 5, 10, 15 and final for B and C" loading="lazy"><figcaption>Clean estimates x̂₀ = z − t·v̂ at 5/10/15 of 20 DPM steps (all four conditions). Composition is fixed by step 5; later steps only add texture. The seg twig is still salt-and-pepper at step 5 and never fully cleans up, so feedback is weakest exactly when it could matter.</figcaption></figure>
+<h3>Cutting or scrambling the feedback barely moves strongly conditioned images</h3>
+<figure><img src="img/interventions.jpg" alt="C with feedback on, off, frozen, shuffled and oracle" loading="lazy"><figcaption>Same weights, inference-time changes only. With all four conditions or seg, the off/frozen/shuffled/oracle columns are near-duplicates of C; turning feedback off mostly degrades faces and fine texture. Under box-only, feedback changes identity and pose, but not towards the reference. Even ground-truth (oracle) twig states give no visible gain.</figcaption></figure>
+<p>Numerically (200 images): switching C's feedback off costs CLIP 0.66 and box recall 0.028, but <em>improves</em> depth ρ by 0.024. For C_sg, “off” costs mIoU 0.04–0.06 and CLIP 1.2–1.8, while “shuffled” (another image's twigs) changes almost nothing. The trunk depends on twig features being present and in-distribution, not on what they say about this image.</p>
+<details><summary>C_sg interventions</summary><figure><img src="img/interventions_sg.jpg" alt="C_sg feedback interventions" loading="lazy"><figcaption>C_sg on / off / shuffled. “Off” visibly washes out detail; shuffled is indistinguishable from on.</figcaption></figure></details>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>Failure modes shared by every variant</h2>
+<div class="obs">
+<div><b>Red, saturated colour without text</b>Spatial-only conditions default to vivid red vehicles, curtains and objects, and an orange cat. Joint CFG at s = 3 pushes toward condition-typical, saturated colours when no caption anchors the palette.</div>
+<div><b>Void becomes black</b>Unlabelled regions (photo borders, partitions, over-exposed areas) are rendered as dark frames or curtains rather than left free.</div>
+<div><b>Class identity is weakly used</b>The seg and box encoders transfer geometry but not class: bed→sofa, cat→sheep, airplane-box→city. Text supplies the semantics.</div>
+<div><b>Evaluator sensitivity</b>Per-image pixel accuracy swings by up to ±0.8 between near-identical pictures (sky tint, one door). Paired bootstrap over 200 images is needed; single cases mislead.</div>
+<div><b>16×16 control is coarse</b>Thin or small objects (meters, signs, individual people in crowds) are merged or dropped. Box recall stays at 42% of the real-image ceiling.</div>
+<div><b>LoRA shifts style toward COCO</b>Text-only outputs move from Sana's polished stock-photo look to casual COCO photography with the same CLIP (26.2 vs 26.2).</div>
+</div>
+<div class="two">
+<figure><img src="img/partial.jpg" alt="Partial masking" loading="lazy"><figcaption>Partial conditions (seg+depth+box, no text). Hiding 25→75% of cells degrades gracefully: the man stays seated, and at 75% the train turns into a house. A, B and C behave alike.</figcaption></figure>
+<figure><img src="img/baseline.jpg" alt="Frozen Sana vs A on text only" loading="lazy"><figcaption>Frozen Sana (s = 3, 4.5) vs trained A on text only, same seed: the LoRA keeps the subject but moves the style toward COCO.</figcaption></figure>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Why C does not beat B</h2>
+<ol class="steps">
+<li><b>No new information in the loop.</b> The twig heads read the same final hidden state that produces the RGB velocity. Their predictions are a compressed readout of the trunk, so injecting them back is a closed loop. B is already as consistent with its twigs as C (depth ρ 0.84 vs 0.84).</li>
+<li><b>The conditions already carry what the twigs would add.</b> When seg, depth or boxes are supplied, the fixed adapters inject them directly at blocks 0/9/18. Even oracle twig states give no gain with all four supplied.</li>
+<li><b>The twig representations are weak where they could help.</b> MSE on 133/80 sparse one-hot channels drives the heads to hedge toward frequent classes, leaving an empty box twig and a stuff-only seg twig. Only depth is learned well.</li>
+<li><b>Timing.</b> Layout is fixed by step 5 of 20, when the twig x̂₀ is still noise. Feedback can only touch texture.</li>
+<li><b>Capacity competition.</b> Twig losses back-propagating through a rank-8 LoRA cost adherence (B < A). Stop-gradient removes the cost but also weakens the twigs (consistency 0.84 → 0.71).</li>
+</ol>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+<h2>Next steps, in order of expected value</h2>
+<div class="scroll"><table>
+<thead><tr><th>Step</th><th>What it tests</th><th>Approx. cost</th></tr></thead>
+<tbody>
+<tr><td>1. Give the twigs their own capacity: a small per-twig denoiser branch (e.g. 4 transformer blocks on 16×16 tokens with cross-attention to the trunk) instead of a 1×1 head on the final hidden</td><td>Whether feedback helps once twigs are not a readout of the same state</td><td>≈ $6 (C + B retrain, H100) + $4 eval</td></tr>
+<tr><td>2. Better twig targets: cross-entropy class logits (or 8–16-dim analog-bit / PCA codes) for seg; per-class centre heatmaps for boxes</td><td>Fixes hedging toward frequent classes and the empty box twig</td><td>≈ $5</td></tr>
+<tr><td>3. Evaluate where feedback should matter: text-only and partially masked conditions, scored for <em>internal</em> coherence (RGB vs own twig) and KID, not adherence to supplied maps</td><td>Whether twigs improve structure when nothing is supplied</td><td>≈ $2 (reuses checkpoints)</td></tr>
+<tr><td>4. Feed back the twig x̂₀ from the previous step (not the noisy state), and only after t &lt; 0.6</td><td>Removes noise-dominated feedback at the decisive early steps</td><td>≈ $5</td></tr>
+<tr><td>5. Strengthen class usage in the condition encoders: class-embedding lookup per pixel, more text-free training examples, rank-32 LoRA and 20k steps</td><td>The largest adherence lever for all variants (seg-only mIoU 0.24, box-only recall 0.12)</td><td>≈ $12–15</td></tr>
+<tr><td>6. Separate guidance scales for text and spatial conditions; treat void as an explicit “unknown” channel</td><td>Red over-saturation and black void regions</td><td>≈ $2</td></tr>
+<tr><td>7. Close the evaluation gaps: 3 seeds, the blind preference study (page ready), and class-agnostic layout IoU to separate geometry from semantics</td><td>Statistical power; human judgement</td><td>≈ $5 + raters</td></tr>
+<tr><td>8. Run the two planned baselines not yet done: 4M-style chained static conditioning, and single-twig ablations</td><td>Completes the original comparison set</td><td>≈ $8</td></tr>
+</tbody></table></div>
+<p style="margin-top:12px">A useful by-product already exists: the depth twig agrees with an independent depth model on the generated image at ρ 0.84, which is aligned RGB+depth generation at no extra cost. That is worth reporting as a positive finding.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>What was compared, and how</h2>
+<div class="scroll"><table>
+<thead><tr><th>Arm</th><th>Definition</th><th>mIoU</th><th>box rec.</th><th>depth ρ</th><th>CLIP</th><th>KID×10³</th></tr></thead>
+<tbody id="armrows"></tbody></table></div>
+<p class="foot" style="margin-top:10px">Also run: frozen Sana text-only (CLIP 26.2 at s = 3; KID 9.8), real-image ceilings, inference interventions (off / frozen / shuffled / oracle), Euler-20 vs DPM-20, a CFG sweep {1, 2, 3, 4.5} on the pilot split, and 25/50/75% cell masking plus 50% box removal. Setup: Sana 600M 512px frozen, rank-8 LoRA, 15k COCO train images, batch 32 × 6k steps on H100, DPM-Solver++(2M) 20 steps, joint CFG 3.0, 200 test images × 15 subsets, evaluators Mask2Former-L / DETR-R50 / Depth Pro / CLIP-L. Mask2Former reports its Swin final layernorm as freshly initialised; that layer is unused by its pixel decoder, and the real-image mIoU ceiling of 0.63 confirms the evaluator works.</p>
+<details><summary>Training and setup checks</summary>
+<div class="two">
+<figure><img src="img/alignment.jpg" alt="Alignment sheet" loading="lazy"><figcaption>Preprocessing alignment: seg, boxes and depth overlaid on the crops, with the 16×16 targets.</figcaption></figure>
+<figure><img src="img/overfit.jpg" alt="Overfit samples" loading="lazy"><figcaption>Overfit test on 16 training images: reference, all-four at CFG 1, all-four at CFG 3, text-only.</figcaption></figure>
+<figure><img src="img/samples_C_4k.jpg" alt="Variant C samples on validation" loading="lazy"><figcaption>Variant C at 4k steps on held-out validation images, same row order.</figcaption></figure>
+<figure><img src="img/main_by_subset.jpg" alt="Per-subset metrics" loading="lazy"><figcaption>Supplied-condition metrics for each of the 15 subsets, A/B/C with 95% intervals.</figcaption></figure>
+</div>
+</details>
+</div></section>
+
+<script>
+{
+const V=[["A","var(--grey)"],["B","var(--teal)"],["C","var(--claret)"],["B_sg","var(--tealL)"],["C_sg","var(--claL)"]];
+const M=[
+ {k:"mIoU",d:"segmentation, higher is better",lo:.26,hi:.42,f:3,v:[[.352,.329,.374],[.321,.299,.342],[.314,.293,.335],[.346,.323,.369],[.341,.318,.364]]},
+ {k:"Box recall @0.5",d:"DETR, higher is better",lo:.20,hi:.36,f:3,v:[[.290,.259,.326],[.268,.237,.304],[.264,.234,.299],[.286,.256,.323],[.280,.251,.316]]},
+ {k:"Depth Spearman",d:"Depth Pro vs supplied map",lo:.82,hi:.92,f:3,v:[[.875,.854,.895],[.867,.848,.885],[.859,.837,.879],[.875,.854,.895],[.881,.863,.899]]},
+ {k:"CLIPScore",d:"vs caption, text-supplied subsets",lo:24.4,hi:26.0,f:2,v:[[25.28,24.89,25.68],[25.06,24.68,25.45],[25.17,24.78,25.55],[25.17,24.79,25.57],[25.21,24.82,25.63]]}];
+const pos=(x,m)=>((x-m.lo)/(m.hi-m.lo)*100).toFixed(2);
+document.getElementById("plate").innerHTML=M.map(m=>`<div class="metric"><h4>${m.k}</h4><small>${m.d}</small>`+V.map(([n,c],i)=>{const [p,l,h]=m.v[i];return `<div class="row"><span>${n}</span><div class="track"><div class="ci" style="left:${pos(l,m)}%;width:${(pos(h,m)-pos(l,m)).toFixed(2)}%;background:${c}"></div><div class="dot" style="left:${pos(p,m)}%;background:${c}"></div></div><span class="val">${p.toFixed(m.f)}</span></div>`}).join("")+`</div>`).join("");
+const A=[["A","LoRA + fixed condition adapters, no twigs",.352,.290,.875,25.28,9.17],["B","A + twig heads, twig losses into trunk",.321,.268,.867,25.06,10.35],["C","B + evolving twig states injected (Image Twigs)",.314,.264,.859,25.17,10.17],["B_sg","B with stop-gradient twig heads",.346,.286,.875,25.17,8.88],["C_sg","C with stop-gradient twig heads",.341,.280,.881,25.21,9.59]];
+document.getElementById("armrows").innerHTML=A.map(r=>`<tr><td><b>${r[0]}</b> ${r[1]}</td><td>${r[2].toFixed(3)}</td><td>${r[3].toFixed(3)}</td><td>${r[4].toFixed(3)}</td><td>${r[5].toFixed(2)}</td><td>${r[6].toFixed(2)}</td></tr>`).join("");
+}
+</script>

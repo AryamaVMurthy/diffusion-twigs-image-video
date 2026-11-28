@@ -1,0 +1,6 @@
+base: /root/configs/base.yaml
+name: Bsg
+variant: B
+twig_stopgrad: true
+steps: 6000
+ckpt_steps: [2000, 4000, 6000]

@@ -1,0 +1,35 @@
+{
+ "text_encoder_dtype": "torch.bfloat16",
+ "transformer_dtype": "torch.bfloat16",
+ "text_valid_tokens": [
+  12,
+  11,
+  9,
+  10
+ ],
+ "null_valid_tokens": [
+  1,
+  1,
+  1,
+  1
+ ],
+ "compaction_maxdiff": 0.0390625,
+ "compaction_rel": 0.010255224071443081,
+ "zero_init_equal": true,
+ "zero_init_maxdiff": 0.0,
+ "param_counts_C": {
+  "lora": 4128768,
+  "fixed_enc": 248448,
+  "evol_enc": 135936,
+  "heads": 989654,
+  "to_hidden": 74880,
+  "inject": 3984768,
+  "frozen": 591747872,
+  "trainable_total": 9562454
+ },
+ "sampler_dpm2m_rel": 0.07943198084831238,
+ "sampler_euler_rel": 0.06839552521705627,
+ "vae_psnr_mean": 23.03062629699707,
+ "latent_std": 0.9672538042068481,
+ "latent_mean": 0.07120173424482346
+}

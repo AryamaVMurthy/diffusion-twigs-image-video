@@ -1,0 +1,9 @@
+base: /root/configs/base.yaml
+name: overfit
+variant: C
+overfit: 16
+batch: 16
+steps: 400
+warmup: 20
+ckpt_steps: [400]
+val_n: 16

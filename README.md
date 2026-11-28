@@ -10,6 +10,9 @@ In both settings a small **twig** network reads the model's own denoising state 
 **📄 Full interactive report: <https://aryamavmurthy.github.io/diffusion-twigs-image-video/report/>**
 It has every table, the controls, the theory and an image viewer. Source: [`docs/report/`](docs/report/).
 
+**🤗 Trained weights: <https://huggingface.co/Aryama/diffusion-twigs-image-video>**
+LoRA adapters and twig heads, safetensors, 214 MB in total. See [Pretrained weights](#pretrained-weights).
+
 ![Video twig restart, random test pairs](docs/results/r5/sheet_video_vtx.jpg)
 <sub>Seeded random text edits from YouTube-VOS and DAVIS, not hand-picked. Columns: source frame, real next frame, W1 editor, W1 + twig restart.</sub>
 
@@ -53,9 +56,11 @@ Paired vs the W1 editor (Wan VACE + LoRA, dual guidance):
 | YouTube-VOS pose + text, λ = 0.5 | **+0.050✓** | +0.59✓ | +0.020✓ | – |
 | YouTube-VOS text, λ = 3 + motion guidance | +0.038✓ | ≈0 | ≈0 | 0.947 vs 0.947 |
 | DAVIS text, λ = 3 + motion guidance | +0.039✓ | ≈0 | ≈0 | 0.823 vs 0.760 |
-| fresh-noise replicate of the line above (YT / DAVIS) | +0.036✓ / +0.047✓ | | | 0.965 vs 0.938 / 0.833 vs 0.771 |
+| **twig-gated (recommended), YT text, fresh noise** | **+0.036✓** | **+0.26✓** | +0.008 | **0.947 vs 0.938** |
+| **twig-gated (recommended), DAVIS text, fresh noise** | **+0.044✓** | **+0.25✓** | +0.019 | **0.781 vs 0.771** |
+| twig-gated, YT pose + text | +0.045✓ | +0.24✓ | −0.007 | – |
 
-Use λ = 0.5 for the largest fidelity gains, or λ = 3 with motion guidance to keep edit strength at the baseline's level. A shifted-silhouette control drops mask IoU by about 0.08✗, so pass 2 really follows the twig.
+**Recommended: the twig-gated policy.** The twig's own read of pass 1 decides per clip. Where it predicts a move (overlap with the source mask < 0.85), the restart uses λ = 3 with W1's motion guidance. Otherwise it uses λ = 0.5. This is the only setting that improves localisation and fidelity with no loss in edit strength or identity. It was confirmed in a pre-registered run on fresh noise and on unseen DAVIS videos. Its parts alone fall short: λ = 0.5 alone drops DAVIS change done to 0.667✗, and motion guidance everywhere costs identity (−0.020✗). A shifted-silhouette control drops mask IoU by about 0.08✗, so pass 2 really follows the twig.
 
 ## What did not work
 
@@ -66,7 +71,7 @@ Each of these is recorded with its numbers in the ledger, and most were predicte
 - Releasing the video mask after the commitment steps.
 - Stage 1's feedback variant C vs B ([`docs/RESULTS.md`](docs/RESULTS.md)).
 
-Remaining limitation: with motion guidance, the PSNR and identity gains largely disappear (identity −0.02✗ on the YouTube-VOS replicate).
+Remaining limitations: the gated policy's PSNR gain (+0.25) is about half that of λ = 0.5 alone, and text-only edits still have lower absolute mask IoU than pose-guided ones.
 
 ## Theory
 
@@ -103,6 +108,24 @@ docs/
   report/          the interactive HTML report (also on GitHub Pages)
 modal_app.py       Modal entry points used for Stage 1 and early Stage 2
 ```
+
+## Pretrained weights
+
+The trained weights are on the Hugging Face Hub at [`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video). The base models (Sana-0.6B, Wan 2.1 VACE-1.3B) stay frozen and download from their own repos. The release contains only what we trained:
+
+| Hub file | Rebuilt as | Used for |
+|---|---|---|
+| `image/H6_sana_lora.safetensors` | `RUNS/train/main_H6/ckpt_6000.pt` | H6 conditional image model |
+| `image/TB_sana_lora_twigs.safetensors` | `RUNS/train/R5_TB/ckpt_6000.pt` | trunk of the image twig loop |
+| `image/presence_twig.safetensors` | `RUNS/train/R5_presence_TB_long/presence_15000.pt` | twig self-prompting |
+| `video/W1_wan_vace_lora.safetensors` | `RUNS/wan/W1/ckpt_3000.pt` | W1 next-frame editor |
+| `video/VT_silhouette_twig.safetensors` | `RUNS/wan/VT_twig/twig_1000.pt` | video twig restart |
+
+```bash
+python scripts/checkpoints.py fetch RUNS    # downloads and rebuilds the .pt layout above; then use --runs RUNS
+```
+
+The files are weights-only safetensors, with each run's training config in the metadata. `scripts/checkpoints.py export` re-creates them from training outputs.
 
 ## Reproducing
 

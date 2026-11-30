@@ -63,7 +63,7 @@ For text-to-image models the prompt is that channel. For video editing the timin
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[font=\small,>=Stealth,
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[font=\small,>=Stealth,
   box/.style={draw,rounded corners=3pt,align=center,inner sep=4pt},
   trunkb/.style={box,draw=trunk,very thick,fill=trunk!6},
   twigb/.style={box,draw=twig,thick,fill=twig!8},
@@ -80,7 +80,7 @@ For text-to-image models the prompt is that channel. For video editing the timin
 \draw[ar] (t.south)++(-1.1,0) -- (tw.north); \draw[ar] (t.south) -- (td.north); \draw[ar] (t.south)++(1.2,0) -- (tp.north);
 \draw[ar] (tp.south) -- (tp.south |- p.north);
 \draw[fb] (p.east) to[out=0,in=-30] node[right,font=\scriptsize,text=loopc,pos=0.5]{fed back as the prompt} (t.south east);
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption{\sprout{}. Twigs read the generator's features. During sampling, the presence twig's predictions become the prompt for the remaining steps, so the generator prompts itself. The segmentation and depth twigs are trained alongside it but are not fed back.}
 \label{fig:teaser}
 \end{figure}
@@ -137,7 +137,7 @@ which is classifier-free guidance applied to the twig, with "stay" as the null p
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}[font=\small,>=Stealth,
+\resizebox{\linewidth}{!}{\begin{tikzpicture}[font=\small,>=Stealth,
   box/.style={draw,rounded corners=3pt,align=center,inner sep=4pt},
   trunkb/.style={box,draw=trunk,very thick,fill=trunk!6},
   twigb/.style={box,draw=twig,thick,fill=twig!8},
@@ -151,7 +151,7 @@ which is classifier-free guidance applied to the twig, with "stay" as the null p
 \draw[ar] (f)--(p1); \draw[ar] (p1)--(sil); \draw[ar] (p2)--(f1);
 \draw[ar] (f.south) |- (p2.west);
 \draw[fb] (sil.south) to[out=-120,in=25] node[left,pos=0.5,font=\scriptsize,text=loopc]{mask from step 0} (p2.north east);
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption{\sprout{}-R. A silhouette twig reads one step of a first pass; the editor then restarts from the same noise with the twig's mask supplied from the first step, before it commits to moving the object or not.}
 \label{fig:restart}
 \end{figure}
@@ -209,13 +209,13 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
 \begin{axis}[
-  ybar, width=\linewidth, height=4.6cm, bar width=9pt,
-  ymin=0, ymax=7.5, ylabel={KID$\times$100 (lower is better)}, ylabel style={font=\scriptsize},
+  ybar=2pt, width=\linewidth, height=4.8cm,
+  ymin=0, ymax=7.2, bar width=11pt, ylabel={KID$\times$100 (lower is better)}, ylabel style={font=\scriptsize},
   symbolic x coords={Sana,PixelDiT}, xtick=data, xticklabel style={font=\small},
   yticklabel style={font=\scriptsize}, enlarge x limits=0.45,
-  legend style={font=\scriptsize,at={(0.02,0.98)},anchor=north west,draw=none,fill=none},
+  legend style={font=\scriptsize,at={(0.5,1.03)},anchor=south,draw=none,fill=none,legend columns=3},
   nodes near coords, nodes near coords style={font=\tiny},
   axis x line*=bottom, axis y line*=left,
 ]
@@ -224,7 +224,7 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 \addplot[fill=twig,draw=none] coordinates {(Sana,1.63) (PixelDiT,4.19)};
 \legend{no loop, shuffled list, \sprout{}}
 \end{axis}
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption{Realism depends on the twig's content. A shuffled list helps little (Sana $-0.50$, PixelDiT $-0.29$); the twig's own list removes most of the gap (Sana $-2.23$, PixelDiT $-1.87$).}
 \label{fig:kid}
 \end{figure}
@@ -244,12 +244,12 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
 \begin{axis}[
-  xbar, width=\linewidth, height=5.2cm, bar width=7pt,
+  xbar, bar shift=0pt, width=\linewidth, height=5.2cm, bar width=7pt,
   xmin=-0.1, xmax=0.6, xlabel={$\Delta$ legibility vs.\ no feedback}, xlabel style={font=\scriptsize},
   symbolic y coords={resid,route,cont,pixprompt,sanaprompt},
-  ytick=data, yticklabels={{Residual adapter (PixelDiT)},{Layout routing (Sana)},{Hidden-state loop (Sana)},{\sprout{} prompt (PixelDiT)},{\sprout{} prompt (Sana)}},
+  ytick={resid,route,cont,pixprompt,sanaprompt}, yticklabels={{Residual adapter (PixelDiT)},{Layout routing (Sana)},{Hidden-state loop (Sana)},{\sprout{} prompt (PixelDiT)},{\sprout{} prompt (Sana)}},
   yticklabel style={font=\scriptsize,align=right}, xticklabel style={font=\scriptsize},
   nodes near coords, nodes near coords style={font=\scriptsize}, point meta=explicit symbolic,
   axis x line*=bottom, axis y line*=left, enlarge y limits=0.15,
@@ -257,7 +257,7 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 \addplot[fill=grey!50,draw=none] coordinates {(0.01,resid)[+0.01] (0.0,route)[n.s.] (0.0,cont)[n.s.]};
 \addplot[fill=twig,draw=none] coordinates {(0.26,pixprompt)[+0.26\sig] (0.355,sanaprompt)[+0.36\sig]};
 \end{axis}
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption{Only the prompt carries the twig's information. Hidden-state injection, routing the twig's layout into the segmentation input, and a residual adapter leave legibility unchanged, and their shuffled controls score the same as the true twig. n.s.: no significant change on any metric.}
 \label{fig:channel}
 \end{figure}
@@ -275,11 +275,11 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 
 \begin{figure}[t]
 \centering
-\begin{tikzpicture}
+\resizebox{\linewidth}{!}{\begin{tikzpicture}
 \begin{axis}[
-  xbar, width=\linewidth, height=4.2cm, bar width=8pt,
+  xbar, bar shift=0pt, width=\linewidth, height=4.2cm, bar width=8pt,
   xmin=-0.02, xmax=0.21, xlabel={$\Delta$ mask IoU vs.\ editor alone}, xlabel style={font=\scriptsize},
-  symbolic y coords={mid,twig,oracle}, ytick=data,
+  symbolic y coords={mid,twig,oracle}, ytick={mid,twig,oracle}, xtick={0,0.05,0.1,0.15,0.2}, xticklabel style={font=\scriptsize,/pgf/number format/fixed},
   yticklabels={{True mask, fed mid-trajectory},{\sprout{}-R, gated (DAVIS)},{True mask, from step 0}},
   yticklabel style={font=\scriptsize,align=right}, xticklabel style={font=\scriptsize},
   nodes near coords, nodes near coords style={font=\scriptsize}, point meta=explicit symbolic,
@@ -288,7 +288,7 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 \addplot[fill=grey!50,draw=none] coordinates {(0.013,mid)[+0.01]};
 \addplot[fill=twig,draw=none] coordinates {(0.044,twig)[+0.044\sig] (0.171,oracle)[+0.171\sig]};
 \end{axis}
-\end{tikzpicture}
+\end{tikzpicture}}
 \caption{Timing decides whether the editor listens. The true mask given partway through sampling is ignored; the same mask from the first step gives $+0.171$. \sprout{}-R, which predicts the mask itself, recovers part of this gain on unseen DAVIS videos.}
 \label{fig:timing}
 \end{figure}
@@ -299,7 +299,7 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 \begin{table}[t]
 \centering
 \small
-\setlength{\tabcolsep}{3.5pt}
+\setlength{\tabcolsep}{2.2pt}\footnotesize
 \begin{tabular}{@{}lcccc@{}}
 \toprule
 vs.\ W1 editor & IoU & PSNR & Ident. & Done \\

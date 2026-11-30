@@ -55,6 +55,7 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
 .cols3>div{border-top:2px solid var(--teal);padding-top:10px}
 .road{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:0;border-top:2px solid var(--ink);margin-top:8px}
 .road div{padding:10px 12px 10px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.key{font-size:14px;color:var(--mut);margin:6px 0 12px;padding-left:18px;columns:2 22em;column-gap:28px}.key li{margin-bottom:4px;break-inside:avoid}.key b{color:var(--ink)}
 .road b{display:block;color:var(--teal);font-size:13px}
 @media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
 </style>
@@ -70,16 +71,16 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
   <p class="lede">We adapt <b>Diffusion Twigs with Loop Guidance</b> (Mercatali et al., NeurIPS 2024) from graphs to conditional image generation (Sana-0.6B) and next-frame video editing (Wan 2.1 VACE). A small <b>twig</b> network reads the model's denoising state, predicts a property of the final sample (which objects, where the moved object goes), and that prediction is fed back into generation. On images the loop cuts unconditional KID from 3.86 to 1.63. On video a two-pass twig restart improves localisation on unseen videos with no loss in edit strength. The newest phase moves the image loop to the pixel-space PixelDiT.</p>
   <div class="figs">
     <div><b>3.86 → 1.63</b><span>Sana unconditional KID×100 with the twig loop</span></div>
-    <div><b>+37%</b><span>segmentation mIoU, H6 class-list routing vs the v1 model</span></div>
+    <div><b>+37%</b><span>layout accuracy from adding object names to the prompt</span></div>
     <div><b>+0.044</b><span>video mask IoU on unseen DAVIS, twig-gated restart</span></div>
     <div><b>+0.26</b><span>PixelDiT legibility from its twig loop (new phase)</span></div>
   </div>
   <div class="road">
     <div><b>Stage 1</b>Twig heads vs feeding states back (A/B/C)</div>
-    <div><b>Stage 2</b>Image method search (H2–H9) → H6</div>
-    <div><b>Stage 2</b>Frame editing (E0–E8) → dual guidance</div>
+    <div><b>Stage 2</b>Image method search → listing object names in the prompt wins</div>
+    <div><b>Stage 2</b>Frame editing → two-part guidance keeps appearance</div>
     <div><b>R5</b>Twigs end to end: image self-prompting, video restart</div>
-    <div><b>Theory</b>Props 1–5, G1–G3, F1, H1–H5</div>
+    <div><b>Theory</b>Math that predicted which loops work</div>
     <div><b>New</b>PixelDiT backbone + 3-twig training</div>
   </div>
 </div></section>
@@ -91,6 +92,12 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
     <div><h3>Loop guidance</h3><p>The twig's prediction is fed back. On images it becomes a prompt ("a photo containing: person, dog"). On video it becomes the mask for a second sampling pass. The model is guided by what it has already started to draw.</p></div>
     <div><h3>Why it matters</h3><p>No external detector, no extra user input, one mechanism for two media. Every claim is paired against the same model without the loop, with a shuffled-twig control, and pre-registered in the research ledger.</p></div>
   </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>How results are measured</h2>
+  <p>Every result compares a model with and without one change, on the same held-out images and the same random noise. Arrows in table headers show the better direction (↑ higher is better, ↓ lower is better).</p>
+  <ul class="key"><li><b>KID</b>: realism: how close the set of generated images is to real COCO photos (lower is better; shown ×100 or ×1000)</li><li><b>CLIP / CLIPScore</b>: how well the image matches its text caption</li><li><b>mIoU</b>: layout accuracy: overlap between the objects a segmenter finds in the image and the requested segmentation map (0 to 1)</li><li><b>Box recall</b>: share of requested object boxes that actually appear in the right place</li><li><b>Depth RMSE</b>: error between the image's estimated depth and the requested depth map (lower is better)</li><li><b>Legibility</b>: a vision-language judge (Qwen2.5-VL-7B) rates how clearly recognisable the image is, 1 to 5</li><li><b>CLIP-IQA</b>: no-reference photo quality score (“is this a good photo?“), 0 to 1</li><li><b>Unrecognisable area</b>: fraction of the image a segmenter cannot confidently label</li><li><b>Hallucinated area</b>: fraction of the image covered by objects that were never asked for</li><li><b>Vocabulary</b>: number of distinct object types the judge sees across all images (diversity)</li><li><b>Paired 95% CI</b>: bootstrap confidence interval over image ids; a result ”holds“ when it excludes 0</li><li><b>Shuffled control</b>: the same loop fed another image's twig output; tests whether the twig's content matters</li><li><b>Oracle</b>: the loop fed the true answer; the best the loop could possibly do</li></ul>
 </div></section>
 
 <!-- STAGE 1 -->
@@ -108,12 +115,13 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
       <text class="s" x="14" y="230">A = trunk only · B = + twig heads · C = + feedback of twig states</text>
     </svg></div>
     <div>
+      <ul class="key"><li><b>A</b>: Sana with a small trainable add-on (LoRA), no twigs</li><li><b>B</b>: A plus twig heads trained to predict seg, depth and boxes (training signal only)</li><li><b>C</b>: B plus feeding the twigs' running predictions back into the model</li></ul>
       <p><b>Result: feedback did not help.</b> C was at parity with B on condition adherence. The trunk depends on the injected states (switching them off hurts), but shuffling in another image's states barely matters, so it does not use their content. Stop-gradient twig heads (B_sg) removed the penalty the auxiliary losses had caused.</p>
       <p class="mut">15k COCO images, 6k LoRA steps, 200 test images × 15 condition subsets. $22.73 on Modal.</p>
     </div>
   </div>
   <div class="scroll"><table>
-    <thead><tr><th>Variant</th><th class="n">CLIP ↑</th><th class="n">mIoU ↑</th><th class="n">Box recall ↑</th><th class="n">Depth RMSE ↓</th><th class="n">KID×10³ ↓</th></tr></thead>
+    <thead><tr><th>Variant</th><th class="n">Caption match (CLIP) ↑</th><th class="n">Layout (mIoU) ↑</th><th class="n">Box recall ↑</th><th class="n">Depth error ↓</th><th class="n">KID×10³ ↓</th></tr></thead>
     <tbody>
       <tr class="hi"><td>A · trunk + LoRA</td><td class="n">25.28</td><td class="n">0.352</td><td class="n">0.290</td><td class="n">0.103</td><td class="n">9.17</td></tr>
       <tr><td>B · + twig heads</td><td class="n">25.06</td><td class="n">0.321</td><td class="n">0.268</td><td class="n">0.106</td><td class="n">10.35</td></tr>
@@ -137,18 +145,19 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
       <text class="lt" x="230" y="196">"a photo containing: bed, person, lamp"</text><text class="s" x="230" y="214">classes from the supplied map, through Sana's own text pathway</text>
     </svg></div>
     <div>
-      <p>Seven ideas were tested one at a time on the same recipe. More LoRA rank (H2r32) and a ControlNet branch (H3) did not help, so capacity was not the bottleneck. Listing the classes in the supplied map as words (H4), appended to the caption (<b>H6</b>), gave the big win with no CLIP or legibility cost.</p>
-      <p class="mut">Longer training (H7, H8) plateaued; separate guidance scales (H9) were worse than plain CFG 3.</p>
+      <p>Seven ideas were tested one at a time on the same recipe. A bigger add-on and an extra control branch did not help, so model capacity was not the problem. Writing the object names from the requested map into the prompt ("a photo containing: bed, person, lamp") gave the big win, with no loss in caption match or legibility.</p>
+      <ul class="key"><li><b>A</b>: the Stage 1 baseline</li><li><b>Names only</b>: object-name prompt used when there is no caption</li><li><b>Names + extra branch</b>: object-name prompt plus an extra control branch</li><li><b>Names + caption (best)</b>: object names appended to the caption</li></ul>
+      <p class="mut">Training twice as long, or using separate guidance strengths for layout and caption, did not beat the best model.</p>
     </div>
   </div>
   <div class="scroll"><table>
-    <thead><tr><th>Full test (200 images × 15 subsets)</th><th class="n">A (v1)</th><th class="n">H4</th><th class="n">H5</th><th class="n">H6</th><th class="n">H6 − A</th></tr></thead>
+    <thead><tr><th>200 test images × 15 input combinations</th><th class="n">A</th><th class="n">Names only</th><th class="n">Names + branch</th><th class="n">Names + caption</th><th class="n">Gain vs A</th></tr></thead>
     <tbody>
-      <tr><td>mIoU vs COCO ↑</td><td class="n">0.352</td><td class="n">0.452</td><td class="n">0.436</td><td class="n">0.481</td><td class="n">+0.129 (+37%)</td></tr>
+      <tr><td>Layout (mIoU) ↑</td><td class="n">0.352</td><td class="n">0.452</td><td class="n">0.436</td><td class="n">0.481</td><td class="n">+0.129 (+37%)</td></tr>
       <tr><td>Box recall @0.5 ↑</td><td class="n">0.289</td><td class="n">0.388</td><td class="n">0.403</td><td class="n">0.394</td><td class="n">+0.105</td></tr>
       <tr><td>Hallucinated area ↓</td><td class="n">26.6%</td><td class="n">20.9%</td><td class="n">21.2%</td><td class="n">20.0%</td><td class="n">−6.6 pts</td></tr>
       <tr><td>VLM legibility ↑</td><td class="n">3.62</td><td class="n">3.65</td><td class="n">3.67</td><td class="n">3.67</td><td class="n">+0.05</td></tr>
-      <tr><td>CLIPScore ↑</td><td class="n">25.28</td><td class="n">25.21</td><td class="n">24.84</td><td class="n">24.99</td><td class="n">−0.29</td></tr>
+      <tr><td>Caption match (CLIP) ↑</td><td class="n">25.28</td><td class="n">25.21</td><td class="n">24.84</td><td class="n">24.99</td><td class="n">−0.29</td></tr>
     </tbody>
   </table></div>
 </div></section>
@@ -160,15 +169,16 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
   <div class="split">
     <div>
       <p><b>Task:</b> given a frame and only a description of the change (new mask, pose, or a sentence like "the fish moves left"), produce the next frame. Data: static-camera pairs from YouTube-VOS; DAVIS is never used for training or tuning.</p>
-      <p>The Sana editor got structure right but regenerated appearance (16×16 tokens lose a dolphin's spots). <b>Dual guidance (E6)</b> splits CFG into a source direction and a change direction, with no retraining. On DAVIS it lifts identity +0.134 and text-only legibility +0.81 over the first working editor.</p>
+      <p>The Sana editor put objects in the right place but redrew them (its coarse 16×16 grid loses a dolphin's spots). <b>Two-part guidance</b> pushes separately toward "keep the source frame" and toward "apply the change", with no retraining. On unseen DAVIS videos it raises identity by +0.134 and legibility of text-only edits by +0.81 over the first working editor.</p>
+      <ul class="key"><li><b>Mask IoU</b>: overlap between where the moved object ends up and where it really is in the next frame</li><li><b>Identity</b>: how much the moved object still looks like itself (DINOv2 similarity, 0 to 1)</li><li><b>PSNR</b>: pixel similarity to the real next frame, in dB (higher is better)</li><li><b>Copy source</b>: baseline that just repeats the input frame</li></ul>
     </div>
     <div class="scroll"><table>
       <thead><tr><th>YT-VOS, all conditions</th><th class="n">Mask IoU</th><th class="n">Identity</th><th class="n">PSNR</th></tr></thead>
       <tbody>
         <tr><td>copy source</td><td class="n">0.415</td><td class="n">0.90*</td><td class="n">19.24</td></tr>
         <tr><td>real next frame (ceiling)</td><td class="n">0.562</td><td class="n">0.85</td><td class="n">∞</td></tr>
-        <tr><td>E0b · first working editor</td><td class="n">0.579</td><td class="n">0.468</td><td class="n">19.52</td></tr>
-        <tr class="hi"><td>E4 + blend + dual 1.5</td><td class="n">0.574</td><td class="n">0.578</td><td class="n">19.63</td></tr>
+        <tr><td>First working editor (source + blending)</td><td class="n">0.579</td><td class="n">0.468</td><td class="n">19.52</td></tr>
+        <tr class="hi"><td>Improved editor + two-part guidance</td><td class="n">0.574</td><td class="n">0.578</td><td class="n">19.63</td></tr>
       </tbody>
     </table><p class="mut" style="margin-top:6px">* inflated: small motions leave the object inside the box.</p></div>
   </div>
@@ -189,9 +199,10 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
       <path class="l" d="M528 150 C528 115 430 112 395 90"/><text class="lt" x="420" y="236">fed back through the text pathway, CFG 3</text>
     </svg></div>
     <div>
-      <p>A presence twig reads the trunk's x̂₀ at steps 2/6/10 or 6/10/14. Its classes become words fed back through Sana's own text encoder. <b>Sampled reads</b> keep diversity where argmax collapses it (theory G1–G3).</p>
+      <p>A presence twig looks at the model's current guess of the finished image a few times during the 20 denoising steps (steps 2/6/10 or 6/10/14). The objects it detects become words fed back as the prompt.</p>
+      <ul class="key"><li><b>T-B</b>: the Sana model trained with segmentation and depth twigs</li><li><b>x̂₀</b>: the model's running guess of the final clean image</li><li><b>Sampled read</b>: each object is included with the probability the twig gives it; keeps variety</li><li><b>Top-3 / threshold 0.5</b>: keep the 3 most likely objects / every object above 50%</li><li><b>CFG 3</b>: guidance strength: how hard the prompt pushes the image</li></ul>
       <p>The shuffled control shows legibility improves with any coherent list, but <b>realism (KID) improves only with the twig's own list</b>. A presence twig trained 15k steps (R5-P2) pushed unconditional KID to 1.63.</p>
-      <p class="mut">With a caption the loop hurts, even with the true list. A continuous co-evolving loop and routing into the seg condition were neutral.</p>
+      <p class="mut">When a caption is given the loop hurts, even with the true list. Feeding twig states back continuously, or into the segmentation input, made no difference.</p>
     </div>
   </div>
   <div class="scroll"><table>
@@ -204,7 +215,7 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
       <tr><td>shuffled list (control)</td><td class="n">3.36</td><td class="n">3.36</td><td class="n">0.850</td><td class="n">0.285</td><td class="n">–</td></tr>
     </tbody>
   </table></div>
-  <p class="mut" style="margin-top:6px">Depth-only rows: twig loop CLIP +0.355, KID 5.05 → 3.91; shuffled list CLIP −0.715; true list (ceiling) CLIP +1.31, KID 3.45.</p>
+  <p class="mut" style="margin-top:6px">When only a depth map is given: twig loop CLIP +0.355, KID 5.05 → 3.91; shuffled list CLIP −0.715; true list (ceiling) CLIP +1.31, KID 3.45.</p>
 </div></section>
 
 <!-- R5 VIDEO -->
@@ -224,8 +235,9 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
       <text class="lt" x="20" y="150">silhouette given</text><text class="lt" x="20" y="166">as mask from step 0</text>
     </svg></div>
     <div>
-      <p>Feeding the twig's silhouette back during sampling does nothing, even with the true mask: the editor commits to "move vs stay" in its first few steps (theory H4). What works is a <b>two-pass restart</b>. The twig reads pass 1, then pass 2 re-samples from the same noise with that silhouette as a mask.</p>
-      <p>The twig's read is <b>extrapolated away from "stay"</b> (CFG on the twig, theory H5). The <b>twig-gated policy</b> picks the strength per clip. It is the only setting that improves localisation and fidelity with no loss in edit strength, confirmed on fresh noise and on unseen DAVIS videos.</p>
+      <p>Feeding the twig's silhouette back partway through does nothing, even with the true mask, because the editor decides "move or stay" in its first few steps. What works is a <b>two-pass restart</b>: the twig predicts where the object will be from pass 1, then pass 2 starts again from the same noise with that silhouette as a guide from the very first step.</p>
+      <p>The twig's guess is pushed away from "the object stays put", which it otherwise leans toward. The <b>twig-gated policy</b> uses a strong push when the twig predicts a move and a gentle one otherwise. It is the only setting that improves placement and fidelity without weakening the edit, confirmed on new noise and unseen DAVIS videos.</p>
+      <ul class="key"><li><b>W1</b>: the base video editor (Wan 2.1 VACE + LoRA)</li><li><b>Silhouette twig</b>: small head predicting the moved object's outline</li><li><b>λ</b>: how far the twig's guess is pushed away from ”stay“ (0.5 gentle, 3 strong)</li><li><b>Motion guidance</b>: extra push toward visible change</li><li><b>Change done</b>: share of edits a vision-language judge says were carried out</li><li><b>YT / DAVIS</b>: YouTube-VOS test clips / DAVIS clips never used in training</li><li><b>Shifted silhouette</b>: control: the twig's outline moved to a wrong place</li></ul>
     </div>
   </div>
   <div class="scroll"><table>
@@ -244,15 +256,16 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
 <section class="band"><div class="wrap">
   <p class="part">Part 6 · Theory</p>
   <h2>The outcomes were predicted before the runs</h2>
+  <p>Each row is a math result from the theory notes, written in plain words, with the experiment that confirmed it.</p>
   <div class="scroll"><table>
-    <thead><tr><th>Result</th><th>Statement</th><th>Matched by</th></tr></thead>
+    <thead><tr><th>Theory note</th><th>What it says</th><th>Confirmed by</th></tr></thead>
     <tbody>
-      <tr><td>Props 1, 3</td><td>A supplied stem is redundant; routing it is neutral</td><td>Stage 1 C ≈ B; T-R / T-L routing neutral</td></tr>
-      <tr><td>Prop 2</td><td>Stem information peaks at intermediate noise</td><td>Measured at t ≈ 0.65–0.8</td></tr>
-      <tr><td>G1–G3</td><td>Argmax reads collapse diversity; sampled reads are exact</td><td>Vocabulary 103 (argmax) vs 179–255 (sampled)</td></tr>
-      <tr><td>F1</td><td>Set-conditioning error is linear in wrong and missed classes</td><td>About 0.07 CLIP per wrong class</td></tr>
-      <tr><td>H1–H4</td><td>Video outer loop is one Gibbs step; helps iff 0.89 × twig IoU &gt; pass-1 IoU</td><td>Oracle-restart size, shifted-control sign, late-twig null</td></tr>
-      <tr><td>H5</td><td>Extrapolated read is the Bayes read under change-favouring cost</td><td>λ=0.5 restores change-done parity</td></tr>
+      <tr><td>Propositions 1, 3</td><td>If the property is already given as input, a twig predicting it adds nothing</td><td>Stage 1 feedback (C) = no feedback (B); routing twig layout was neutral</td></tr>
+      <tr><td>Proposition 2</td><td>Twigs are most informative midway through denoising</td><td>Measured peak at 65–80% noise</td></tr>
+      <tr><td>Diversity results</td><td>Always picking the twig's top objects makes images samey; sampling them keeps variety</td><td>Vocabulary 103 (top picks) vs 179–255 (sampled)</td></tr>
+      <tr><td>Object-list error</td><td>Each wrong or missing object in the prompt costs a fixed amount of caption match</td><td>About 0.07 CLIP per wrong object</td></tr>
+      <tr><td>Video restart</td><td>Restarting helps only when the twig's outline is better than pass 1's result</td><td>Size of the oracle gain, wrong-outline control, no gain from a late twig</td></tr>
+      <tr><td>Pushed read</td><td>Pushing the twig's guess away from "stay" is the optimal choice when missing a move is costly</td><td>λ=0.5 brings "change done" back level with W1</td></tr>
     </tbody>
   </table></div>
 </div></section>
@@ -277,6 +290,7 @@ ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:72ch}
       <p><b>Why:</b> Sana's 16×16 latent made twigs coarse. PixelDiT gives a 32×32 twig grid at 512 px. Frozen PixelDiT only worked at 1024 px and lagged far behind (KID 9.5). A residual-adapter feedback route had no effect.</p>
       <p>We then trained the full Sana T-B recipe on PixelDiT on Modal (about $8). Every twig-loop setting significantly improves legibility and CLIP-IQA over no loop, and PixelDiT now matches Sana on both. KID still lags, mostly in the base model (6.06 vs 3.86 without a loop): it got 8k updates against Sana's 15k.</p>
       <p class="mut">PixelDiT on the first 100 test images; Sana published numbers on 200. Same ids, seeds, sampler and scorers.</p>
+      <ul class="key"><li><b>Presence sampled / top-3</b>: the twig's object list, sampled or top 3 objects</li><li><b>Seg-derived loop</b>: object list taken from the segmentation twig</li><li><b>LoRA r8</b>: small trainable add-on to the frozen model</li></ul>
     </div>
   </div>
   <div class="scroll"><table>
@@ -319,23 +333,23 @@ const P=[
 document.getElementById("pix").innerHTML=P.map(r=>`<tr class="${r[6]}"><td>${r[0]}</td><td class="n">${r[1].toFixed(2)}</td><td class="n">${r[2].toFixed(2)}</td><td class="n">${r[3].toFixed(3)}</td><td class="n">${r[4].toFixed(3)}</td><td class="n">${r[5]}</td></tr>`).join("");
 const T=(c,t)=>`<span class="tag ${c}">${t}</span>`;
 const E=[
- ["Stage 1","A / B / C: twig heads vs twig-state feedback",T("no","no gain")+" C ≈ B; shuffled states barely matter"],
- ["Stage 1","B_sg / C_sg: stop-gradient twig heads",T("mid","fix")+" removes the auxiliary-loss penalty"],
- ["Stage 2 image","H2 high-res hints + class embeddings",T("","small gain")+" mIoU +0.025"],
- ["Stage 2 image","H2r32 rank 32, H3 ControlNet branch",T("no","no gain")+" capacity is not the bottleneck"],
- ["Stage 2 image","H4 / H6 class-list prompts (H6 appended to caption)",T("","best")+" mIoU +37%, hallucination −25%"],
- ["Stage 2 image","H7 / H8 longer training, H9 split guidance",T("no","plateau")+" no gain over H6"],
- ["Stage 2 edit","E0 / E0b source as channels + region blending",T("mid","base")+" first working editor"],
- ["Stage 2 edit","E2 tokens, E7 warp-anchored, E8 longer",T("no","weak")+" small or negative trades"],
- ["Stage 2 edit","E6 dual source/change guidance",T("","best")+" identity +0.134 on DAVIS, no retraining"],
- ["R5 image","Continuous co-evolving stem loop",T("no","no effect")+" shuffled = true stems"],
- ["R5 image","Class-list loop with presence / seg twig, sampled reads",T("","works")+" unconditional KID 3.86 → 2.64"],
- ["R5 image","R5-P2 presence twig trained 15k steps",T("","best")+" KID 1.63, depth-only gain replicates"],
- ["R5 image","Route twig layout into seg condition (T-R, T-L)",T("no","neutral")+" as Prop 3 predicts"],
- ["R5 video","In-trajectory silhouette feedback",T("no","no effect")+" even with the true mask"],
- ["R5 video","Two-pass restart, V-P twig (high-noise + skeleton)",T("","works")+" mask IoU +0.041, PSNR +0.6"],
- ["R5 video","V-T twig with extrapolated read (λ)",T("","works")+" change-done back to parity"],
- ["R5 video","Twig-gated policy + motion guidance, fresh noise",T("","recommended")+" DAVIS mask IoU +0.044"],
+ ["Stage 1","Twig heads vs feeding twig states back",T("no","no gain")+" C ≈ B; shuffled states barely matter"],
+ ["Stage 1","Twig heads that do not disturb the main model's training",T("mid","fix")+" removes the auxiliary-loss penalty"],
+ ["Sana images","Sharper condition maps + learned object embeddings",T("","small gain")+" mIoU +0.025"],
+ ["Sana images","Bigger add-on; extra control branch",T("no","no gain")+" capacity is not the bottleneck"],
+ ["Sana images","Object names written into the prompt",T("","best")+" mIoU +37%, hallucination −25%"],
+ ["Sana images","Longer training; separate guidance strengths",T("no","plateau")+" no gain over H6"],
+ ["Frame editing","Source frame as input + blending outside the edit",T("mid","base")+" first working editor"],
+ ["Frame editing","Other ways to feed the source; longer training",T("no","weak")+" small or negative trades"],
+ ["Frame editing","Two-part guidance (keep source / apply change)",T("","best")+" identity +0.134 on DAVIS, no retraining"],
+ ["Sana twig loop","Continuous co-evolving stem loop",T("no","no effect")+" shuffled = true stems"],
+ ["Sana twig loop","Class-list loop with presence / seg twig, sampled reads",T("","works")+" unconditional KID 3.86 → 2.64"],
+ ["Sana twig loop","Presence twig trained 7× longer",T("","best")+" KID 1.63, depth-only gain replicates"],
+ ["Sana twig loop","Feed twig layout into the segmentation input",T("no","neutral")+" as Prop 3 predicts"],
+ ["Video twig loop","In-trajectory silhouette feedback",T("no","no effect")+" even with the true mask"],
+ ["Video twig loop","Two-pass restart with a pose-aware twig",T("","works")+" mask IoU +0.041, PSNR +0.6"],
+ ["Video twig loop","Text-reading twig with its guess pushed from ”stay“",T("","works")+" change-done back to parity"],
+ ["Video twig loop","Twig-gated policy + motion guidance, fresh noise",T("","recommended")+" DAVIS mask IoU +0.044"],
  ["PixelDiT","Frozen backbone + presence twig; base sampling diagnosis",T("mid","setup")+" only 1024 px works"],
  ["PixelDiT","Spatial residual feedback (pilot, 5 lr checks, oracle, full run)",T("no","no effect")+" all CIs include 0"],
  ["PixelDiT","Twig self-prompting at 1024 px, frozen trunk",T("","+0.51")+" legibility; shuffled almost as good"],

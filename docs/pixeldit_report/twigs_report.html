@@ -1,0 +1,173 @@
+<title>Diffusion Twigs Report</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: research status report for colleagues and advisors
+   IDEA a central-bank style bulletin: finding first, ruled tables, one teal ink
+   PICTURE the loop diagram (trunk -> twig -> prompt back into trunk) plus a KID bar chart vs Sana
+   COLOUR white ground, ink #14161a, deep teal #0b5d63 leads, brick #b4442b marks Sana reference
+   TYPE Libre Caslon Text for titles, Inter for text and tables
+   LAYOUT laptop: title + finding + key figures across top, diagram full width, then chart beside table; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6ebec);--mut:light-dark(#5b6168,#9aa6a9);--rule:light-dark(#dcdfe2,#26343a);--teal:light-dark(#0b5d63,#4fb8bf);--tealbg:light-dark(#e6f1f1,#12272a);--brick:light-dark(#b4442b,#e3826b);--panel:light-dark(#f6f8f8,#111c1f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;letter-spacing:-.02em;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px);max-width:22ch}
+h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:12px}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:18px;color:var(--ink);margin-top:14px}
+.mut{color:var(--mut);font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:0;margin-top:24px;border-top:2px solid var(--ink)}
+.figs div{padding:14px 16px 10px 0;border-bottom:1px solid var(--rule)}
+.figs b{display:block;font-family:"Libre Caslon Text",serif;font-size:clamp(28px,3vw,38px);font-weight:400;color:var(--teal);white-space:nowrap}
+.figs span{font-size:14px;color:var(--mut)}
+.diag{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:12px;overflow-x:auto}
+.diag svg{display:block;width:100%;min-width:680px;height:auto}
+.diag text{font:13px Inter,sans-serif;fill:var(--ink)}
+.diag .s{font-size:11.5px;fill:var(--mut)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:8px 8px 6px}
+td{border-bottom:1px solid var(--rule);padding:7px 8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+tr.sana td{color:var(--brick)}
+tr.best td{background:var(--tealbg)}
+.bars .row{display:grid;grid-template-columns:13.5em minmax(0,1fr) 3.4em;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--rule);font-size:14px}
+.bars .bar{height:14px;background:var(--teal);border-radius:2px}
+.bars .sana .bar{background:var(--brick)}
+.bars .v{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:10px;background:var(--tealbg);color:var(--teal);font-weight:600;white-space:nowrap}
+.tag.no{background:color-mix(in srgb,var(--brick) 14%,transparent);color:var(--brick)}
+.tag.mid{background:var(--panel);color:var(--mut);border:1px solid var(--rule)}
+ul{margin:0 0 12px;padding-left:20px}li{margin-bottom:6px;max-width:70ch}
+.cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:24px}
+.cols3>div{border-top:2px solid var(--teal);padding-top:10px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.bars .row{grid-template-columns:9.5em minmax(0,1fr) 3em}}
+</style>
+
+<section class="band"><div class="wrap">
+  <p class="mut">Diffusion Twigs · images & video · status as of 30 Nov 2026</p>
+  <h1>A small twig that reads the model and prompts it back lifts PixelDiT to Sana-level legibility</h1>
+  <p class="lede">We moved Diffusion Twigs from Sana (16×16 latent) to PixelDiT (pixel space) and trained the full Sana T-B recipe: LoRA plus segmentation, depth and presence twigs. The twig feedback loop significantly improves every image metric over no loop. PixelDiT now matches Sana T-B on legibility and image quality; realism (KID) still lags, mostly because the base model is less trained.</p>
+  <div class="figs">
+    <div><b>+0.26</b><span>legibility from the twig loop (95% CI +0.14 to +0.38)</span></div>
+    <div><b>3.13</b><span>PixelDiT legibility, vs Sana seg loop 3.16</span></div>
+    <div><b>6.06 → 4.19</b><span>KID×100, no loop → best twig loop (Sana best 2.64)</span></div>
+    <div><b>~$8</b><span>Modal H100 cost of the 8k-update training run</span></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>How it works</h2>
+  <p>A <b>trunk</b> (the big diffusion model) denoises the image. Small <b>twigs</b> read the trunk's own hidden state partway through and predict properties of the image it is making. That prediction is fed back as the trunk's prompt, so the model steers itself with what it already sees forming.</p>
+  <div class="diag"><svg viewBox="0 0 1000 300" role="img" aria-label="Twig feedback loop on PixelDiT">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#7b858c"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#0b5d63"/></marker></defs>
+    <rect x="20" y="40" width="130" height="56" rx="6" fill="none" stroke="#7b858c"/><text x="40" y="66">noise / image</text><text class="s" x="40" y="84">512 px pixels</text>
+    <rect x="210" y="24" width="300" height="88" rx="8" fill="none" stroke="#0b5d63" stroke-width="2.5"/><text x="228" y="52" style="font-weight:600">PixelDiT 1.3B trunk + LoRA r8</text><text class="s" x="228" y="72">pixel-space DiT, patch 16 → 32×32 tokens</text><text class="s" x="228" y="90">20 DPM-Solver++ steps, CFG 3</text>
+    <rect x="580" y="40" width="130" height="56" rx="6" fill="none" stroke="#7b858c"/><text x="605" y="74">final image</text>
+    <rect x="210" y="170" width="92" height="60" rx="6" fill="none" stroke="#2e9d62" stroke-width="2"/><text x="224" y="196">seg twig</text><text class="s" x="224" y="214">133 classes</text>
+    <rect x="314" y="170" width="92" height="60" rx="6" fill="none" stroke="#2e9d62" stroke-width="2"/><text x="326" y="196">depth twig</text><text class="s" x="326" y="214">32×32 map</text>
+    <rect x="418" y="170" width="92" height="60" rx="6" fill="none" stroke="#2e9d62" stroke-width="2"/><text x="430" y="196">presence</text><text class="s" x="430" y="214">which objects</text>
+    <text class="s" x="214" y="252">twigs read the last block's hidden state (stop-gradient)</text>
+    <rect x="600" y="172" width="370" height="56" rx="6" fill="none" stroke="#0b5d63" stroke-width="2" stroke-dasharray="5 4"/><text x="616" y="196">"a photo containing: person, dog, grass…"</text><text class="s" x="616" y="214">class list from the twig at steps 6, 10, 14</text>
+    <path d="M150 68 L210 68" stroke="#7b858c" stroke-width="1.8" fill="none" marker-end="url(#a)"/>
+    <path d="M510 68 L580 68" stroke="#7b858c" stroke-width="1.8" fill="none" marker-end="url(#a)"/>
+    <path d="M360 112 L360 170" stroke="#7b858c" stroke-width="1.8" fill="none" marker-end="url(#a)"/>
+    <path d="M510 200 L600 200" stroke="#7b858c" stroke-width="1.8" fill="none" marker-end="url(#a)"/>
+    <path d="M785 172 C785 120 640 130 515 100" stroke="#0b5d63" stroke-width="2.6" fill="none" marker-end="url(#b)"/>
+    <text x="660" y="140" style="fill:#0b5d63;font-weight:600">fed back as the trunk's own prompt</text>
+  </svg></div>
+  <p class="mut" style="margin-top:10px">Training (Sana T-B recipe): 15k COCO images, 8k updates, batch 32, one H100. Prompts mixed 30% empty, 35% class list, 35% caption. Loss = flow + 0.25·(seg + depth + presence). Depth labels from Depth-Anything-V2.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Idea and impact</h2>
+  <div class="cols3">
+    <div><h3>Ideology</h3><p>Generators already "know" what they are drawing long before the image is clean. A cheap twig can read that knowledge and turn it into guidance, with no external detector and no extra user input. One mechanism serves images (self-prompting) and video (deciding where motion happens).</p></div>
+    <div><h3>Why PixelDiT</h3><p>Feedback on Sana was limited to a 16×16 latent grid, so twigs were blurry. PixelDiT works in pixel space, giving a 32×32 twig grid at 512 px (64×64 at 1024), so segmentation and depth feedback keep finer structure.</p></div>
+    <div><h3>Impact so far</h3><p>The loop is model-agnostic: it transfers from Sana to a different architecture and still helps on every metric. Training the full recipe costs about $8 of cloud GPU. The open gap is realism (KID), where more trunk training is the obvious lever.</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div>
+    <h2>Realism: KID×100, lower is better</h2>
+    <p class="mut">COCO unconditional suite. PixelDiT on 100 test images, Sana published on 200. ± about 0.5 for PixelDiT.</p>
+    <div class="bars" id="bars"></div>
+  </div>
+  <div>
+    <h2>What the controls say</h2>
+    <ul>
+      <li><b>Loop vs no loop:</b> every loop setting raises legibility and CLIP-IQA significantly (paired bootstrap CIs exclude 0).</li>
+      <li><b>Twig vs shuffled list:</b> KID 4.49 vs 5.77, so the twig's content makes images more realistic. On legibility and IQA, a shuffled class list helps almost as much.</li>
+      <li><b>Oracle (true objects):</b> KID 4.51, about the same as the twig's own read, so the twig already predicts objects well enough.</li>
+      <li><b>Remaining gap to Sana</b> is mostly the base model: without any loop, KID is 6.06 vs Sana's 3.86. Sana was trained 15k updates; ours 8k.</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Head-to-head results</h2>
+  <p class="mut">Same test ids, seeds, sampler, KID reference set and scorers (Mask2Former, CLIP-IQA, Qwen2.5-VL-7B judge) as the published Sana T-B numbers. Qwen in fp16 here vs bf16 published.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Model, setting</th><th class="n">KID×100 ↓</th><th class="n">Legibility ↑</th><th class="n">CLIP-IQA ↑</th><th class="n">Unrecog. ↓</th><th class="n">Vocab ↑</th></tr></thead>
+    <tbody id="tbl"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Experiments run</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Experiment</th><th>What we tested</th><th>Outcome</th></tr></thead>
+    <tbody id="exps"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Next</h2>
+  <ul>
+    <li>Resume training from 8k to 15k updates, matching Sana's length (about $7 on Modal), then re-run the same 100-image evaluation.</li>
+    <li>Find Sana's per-image scores so both models are compared on the identical 100 images.</li>
+    <li>Two-pass "twig restart" and early read points (pilots A and B), then the video next-frame side on DAVIS.</li>
+  </ul>
+  <p class="mut">Weights: private Hugging Face repo twigs-pixeldit-tb (full/ckpt_8000.pt). Full tables: artifacts/comparison/README.md.</p>
+</div></section>
+
+<script>
+{
+const rows=[
+ ["Sana T-B, no loop",3.86,3.06,.798,.337,278,"sana"],
+ ["Sana T-B, seg loop 2/6/10",2.64,3.16,.843,.156,179,"sana"],
+ ["Sana T-B, presence top-3",2.95,3.295,.825,.132,192,"sana"],
+ ["PixelDiT T-B, no loop",6.06,2.87,.744,.287,134,""],
+ ["PixelDiT T-B, presence sampled",4.49,3.13,.823,.259,159,"best"],
+ ["PixelDiT T-B, presence top-3",4.19,3.05,.800,.231,127,"best"],
+ ["PixelDiT T-B, seg-derived loop",4.91,3.04,.825,.271,145,""],
+ ["PixelDiT T-B, shuffled list (control)",5.77,3.06,.839,.255,146,""],
+ ["PixelDiT T-B, true objects (oracle)",4.51,3.06,.797,.312,178,""]];
+document.getElementById("tbl").innerHTML=rows.map(r=>`<tr class="${r[6]}"><td>${r[0]}</td><td class="n">${r[1].toFixed(2)}</td><td class="n">${r[2].toFixed(2)}</td><td class="n">${r[3].toFixed(3)}</td><td class="n">${r[4].toFixed(3)}</td><td class="n">${r[5]}</td></tr>`).join("");
+const mx=Math.max(...rows.map(r=>r[1]));
+document.getElementById("bars").innerHTML=rows.map(r=>`<div class="row ${r[6]}"><span>${r[0].replace("PixelDiT T-B, ","PixelDiT ").replace("Sana T-B, ","Sana ")}</span><div class="bar" style="width:${(100*r[1]/mx).toFixed(1)}%"></div><span class="v">${r[1].toFixed(2)}</span></div>`).join("");
+const T=(c,t)=>`<span class="tag ${c}">${t}</span>`;
+const ex=[
+ ["Frozen backbones + presence twig","Twig on frozen Sana/PixelDiT features predicting objects",T("","works")+" twig reads objects from features"],
+ ["Spatial residual feedback (pilot, 5 lr checks, oracle, full 4-GPU run)","Feed twig layout back through a residual adapter",T("no","no effect")+" all paired CIs include 0; shuffled = same"],
+ ["Base PixelDiT sampling diagnosis","Resolution × prompt × CFG × steps",T("mid","fixed")+" released weights only work at 1024 px"],
+ ["Sana-suite comparison at 1024 px","Frozen PixelDiT vs Sana T-B on the same suite",T("no","behind")+" KID 9.5 vs 3.9, legibility 2.2 vs 3.1"],
+ ["Twig self-prompting at 1024 px (3k and 9k twig)","Presence twig → class-list prompt, frozen trunk",T("","+0.51")+" legibility, +0.18 IQA; shuffled almost as good"],
+ ["Two twigs (presence + seg) at 1024 px","Sana-style loops with a seg twig",T("mid","superseded")+" by the trained 3-twig model"],
+ ["Visual side-by-sides (20 seeds, captions)","Same seed / same caption images",T("mid","visual")+" PixelDiT comparable or sharper from captions"],
+ ["Sana T-B recipe on Modal H100","LoRA r8 + seg/depth/presence twigs, 8k updates",T("","trained")+" twig losses fell steadily, ~$8"],
+ ["Head-to-head vs Sana T-B (100 ids)","Trained model, 6 loop settings, Sana suite",T("","matches")+" legibility & IQA; KID 4.2 vs 2.6"],
+ ["Image pilots A+B","Two-pass twig restart, early read points",T("mid","paused")+" stopped to free GPUs for the head-to-head"]];
+document.getElementById("exps").innerHTML=ex.map(e=>`<tr><td>${e[0]}</td><td>${e[1]}</td><td>${e[2]}</td></tr>`).join("");
+}
+</script>

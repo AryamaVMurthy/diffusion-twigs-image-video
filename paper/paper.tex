@@ -114,7 +114,7 @@ The generator, or \emph{trunk}, is a pretrained flow or diffusion model kept fro
 \label{eq:loss}
 \mathcal{L}=\mathcal{L}_{\text{flow}} + 0.25\,(\mathcal{L}_{\text{seg}}+\mathcal{L}_{\text{depth}}+\mathcal{L}_{\text{pres}}),
 \end{equation}
-where the twigs read $\mathrm{sg}(h_t)$, a stop-gradient copy. The twigs therefore never change the trunk; when we let their losses shape the trunk, realism dropped (\S\ref{sec:channel}). To let the trunk follow both empty and object-list prompts, training prompts are empty 30\% of the time, a list of the image's classes 35\%, and a caption 35\%.
+where the twigs read $\mathrm{sg}(h_t)$, a stop-gradient copy. The twigs therefore never change the trunk; when we let their losses shape the trunk, realism dropped (\S\ref{sec:channel}). Only the presence twig is fed back in \sprout{}; the segmentation twig serves as an alternative read (\S\ref{sec:timing}) and the depth twig as a probe of what the features encode. To let the trunk follow both empty and object-list prompts, training prompts are empty 30\% of the time, a list of the image's classes 35\%, and a caption 35\%.
 
 \subsection{Self-prompting}
 \label{sec:selfprompt}
@@ -179,7 +179,7 @@ For video, \textbf{mask IoU} compares the moved object's segment with the real n
 \subsection{\sprout{} on two generators}
 \label{sec:images}
 
-Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fig:kid} isolates realism.
+Table~\ref{tab:images} gives the main results on both trunks, Figure~\ref{fig:kid} isolates realism, and Figure~\ref{fig:qual} shows samples.
 
 \begin{table}[t]
 \centering
@@ -230,6 +230,16 @@ Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fi
 \end{figure}
 
 \paragraph{\sprout{} transfers across generators.} Sana compresses an image into a $16\times16$ latent; PixelDiT works on raw pixels with a different architecture, data and text encoder. \sprout{} improves both in the same way. On Sana the threshold read reduces KID by 58\% and unrecognisable area by 61\%. On PixelDiT the top-3 read reduces KID by 31\%, and the sampled read raises legibility by $+0.26$ $[+0.14,+0.38]$ and CLIP-IQA by $+0.079$ $[+0.05,+0.12]$. Even a frozen PixelDiT at 1024\,px, with no adapter and only a 3k-step presence twig, gains $+0.51$ legibility\sig\ ($2.16\to2.67$).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/qualitative.jpg}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}ccccc}
+\small Sana, no loop & \small Sana + \sprout{} & \small PixelDiT, no loop & \small PixelDiT, shuffled list & \small PixelDiT + \sprout{}
+\end{tabular*}
+\caption{Samples on four test seeds, chosen by a fixed rule (every fifth id) rather than by quality. Each row shares the initial noise within a generator. On Sana, \sprout{} turns half-formed scenes into recognisable ones (a cat, a person at a table, a train). On PixelDiT the changes are smaller and local: objects are completed or replaced (a motorbike, a sheep's head) while the scene layout is kept, consistent with the trunk committing to layout before the first twig read.}
+\label{fig:qual}
+\end{figure*}
 
 \paragraph{Prompting and content are separate effects.} The shuffled control splits the gain in two. Any coherent object list makes the model commit to objects, so a shuffled list already improves legibility and IQA. Realism, however, improves only with the twig's own list: a foreign list contradicts the sketch the trunk has started, while the twig's list agrees with it. On PixelDiT the twig's list is as good as the ground-truth list (KID 4.49 vs.\ 4.51), so the bottleneck is no longer the twig.
 
@@ -327,7 +337,7 @@ The twig matters as much as the restart. A twig trained on all noise levels and 
 \section{Analysis}
 \label{sec:theory}
 
-We state the results informally; derivations and toy checks are in the released materials.
+We state the results informally; derivations are in Appendix~\ref{app:theory}.
 
 \paragraph{Proposition 1 (redundant feedback).} If a property $y$ is a function of the trunk's state, $y=f(x_t)$, conditioning on $y$ cannot change the optimal score: $\nabla\log p(x_t\mid y)=\nabla\log p(x_t)$. Feedback helps only when the trunk cannot already read $y$, or when the channel carries $y$ with more weight than the trunk gives its own state. Internal channels fail the second condition. A caption makes \sprout{} redundant.
 
@@ -363,7 +373,7 @@ Experiments in this work were run and tracked with OpenResearch~\citep{openresea
 \begin{thebibliography}{99}\setlength\itemsep{1pt}\small
 \bibitem[Mercatali et~al.(2024)]{twigs} Giangiacomo Mercatali, Yogesh Verma, Andre Freitas, and Vikas Garg. 2024. Diffusion Twigs with Loop Guidance for Conditional Graph Generation. In \emph{NeurIPS}. arXiv:2410.24012.
 \bibitem[Ho and Salimans(2022)]{cfg} Jonathan Ho and Tim Salimans. 2022. Classifier-Free Diffusion Guidance. arXiv:2207.12598.
-\bibitem[Luo et~al.(2024)]{readout} Grace Luo, Trevor Darrell, Oliver Wang, Dan B Goldman, and Aleksander Holynski. 2024. Readout Guidance: Learning Control from Diffusion Features. In \emph{CVPR}. arXiv:2312.07536.
+\bibitem[Luo et~al.(2024)]{readout} Grace Luo, Trevor Darrell, Oliver Wang, Dan B Goldman, and Aleksander Holynski. 2024. Readout Guidance: Learning Control from Diffusion Features. In \emph{CVPR}. arXiv:2312.02150.
 \bibitem[ReaDiT(2026)]{readit} ReaDiT Guidance: Control for Image and Video Generation using Diffusion Transformer Features. 2026. arXiv:2609.04649.
 \bibitem[Epstein et~al.(2023)]{selfguidance} Dave Epstein, Allan Jabri, Ben Poole, Alexei A. Efros, and Aleksander Holynski. 2023. Diffusion Self-Guidance for Controllable Image Generation. In \emph{NeurIPS}. arXiv:2306.00986.
 \bibitem[Tang et~al.(2023)]{dift} Luming Tang, Menglin Jia, Qianqian Wang, Cheng Perng Phoo, and Bharath Hariharan. 2023. Emergent Correspondence from Image Diffusion. In \emph{NeurIPS}. arXiv:2306.03881.
@@ -395,5 +405,21 @@ Experiments in this work were run and tracked with OpenResearch~\citep{openresea
 \bibitem[Oquab et~al.(2024)]{dinov2} Maxime Oquab et~al. 2024. DINOv2: Learning Robust Visual Features without Supervision. \emph{TMLR}. arXiv:2304.07193.
 \bibitem[alphaXiv(2026)]{openresearch} alphaXiv. 2026. OpenResearch: The local-first harness and workspace for research agents. \url{https://github.com/alphaXiv/OpenResearch}.
 \end{thebibliography}
+
+\appendix
+\section{Analysis Details}
+\label{app:theory}
+
+We give short derivations for the statements in \S\ref{sec:theory}. Notation: $x_t$ is the noisy sample at noise level $t$, $x_0$ the clean sample, and $y=\psi(x_0)$ a property read by a twig.
+
+\paragraph{Proposition 1.} Suppose $y$ is determined by the noisy state, $y=f(x_t)$. Then $p(x_t\mid y)=p(x_t)\,\mathbb{1}[f(x_t)=y]/p(y)$, and on the support $\{f(x_t)=y\}$ the conditional score equals the unconditional one, $\nabla_{x_t}\log p(x_t\mid y)=\nabla_{x_t}\log p(x_t)$. A model that already computes $f$ internally therefore gains nothing from being told $y$. A gain requires either that $f$ is not computable from $x_t$ (the twig adds information about $x_0$ beyond $x_t$) or that the conditioning pathway is weighted more strongly than the trunk's own estimate, as classifier-free guidance on the prompt does.
+
+\paragraph{Proposition 2.} The extra information a twig can provide is $I(y; x_0\mid x_t)$. At $t\to1$, $x_t$ is almost pure noise and the twig's read of $y$ is close to the prior, so it carries little. At $t\to0$, $y$ is nearly determined by $x_t$, so $I(y;x_0\mid x_t)\to0$ by Proposition~1. The useful information therefore peaks at intermediate $t$. Measuring the twig's accuracy gain over a trunk-only probe across $t$ puts the peak at $t\approx0.65$--$0.8$.
+
+\paragraph{Sampled reads.} Let the twig output the posterior $q(y\mid x_t)$. Sampling $y\sim q$ and then $x_0\sim p(x_0\mid x_t,y)$ gives $\sum_y q(y\mid x_t)\,p(x_0\mid x_t,y)=p(x_0\mid x_t)$ when $q$ is exact, so the loop leaves the sample distribution unchanged while making each sample commit to a $y$. Feeding $\arg\max_y q$ instead replaces the mixture with its largest component, which removes the minority modes; this matches the vocabulary collapse we observed with argmax reads.
+
+\paragraph{Proposition 3.} Write $\mathrm{IoU}_1$ for the mask quality of pass 1 and $\mathrm{IoU}_m$ for that of the supplied mask $m$. The restart replaces pass 1's implicit mask with $m$; with a mask-following editor, pass 2's IoU is approximately $\rho\cdot\mathrm{IoU}_m$, where $\rho\approx0.89$ is the editor's measured fidelity to a supplied true mask. The restart helps iff $\rho\,\mathrm{IoU}_m>\mathrm{IoU}_1$. A twig read late copies pass 1's own output, so $\mathrm{IoU}_m\approx\mathrm{IoU}_1$ and the restart cannot help; a shifted mask has $\mathrm{IoU}_m<\mathrm{IoU}_1$ and must hurt.
+
+\paragraph{Pushed reads.} For one pixel, let $p$ be the twig's probability that the moved object covers it and let missing a covered pixel cost $c$ times more than wrongly including one. The Bayes decision includes the pixel iff $p>1/(1+c)$. Eq.~\eqref{eq:extrap} includes it iff $p(1+\lambda)-\lambda m_{\text{src}}>\frac12$. At pixels outside the source silhouette ($m_{\text{src}}=0$) this is $p>1/(2(1+\lambda))$, which matches the Bayes rule with $c=1+2\lambda$; inside the source silhouette it raises the bar for "stay".
 
 \end{document}

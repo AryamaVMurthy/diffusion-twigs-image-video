@@ -1,0 +1,399 @@
+\documentclass[11pt]{article}
+\usepackage[preprint]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+\definecolor{trunk}{HTML}{0B5D63}
+\definecolor{twig}{HTML}{2E8A57}
+\definecolor{loopc}{HTML}{D9622B}
+\definecolor{grey}{HTML}{7B858C}
+\newcommand{\xhat}{\hat{x}_0}
+\newcommand{\sig}{\textsuperscript{$\dagger$}}
+\newcommand{\sprout}{\textsc{Sprout}}
+
+\title{\textsc{Sprout}: Diffusion Models that Prompt Themselves\\with Twigs Grown on Their Own Features}
+
+\author{Anivarth \and Aryama V. Murthy \\
+  International Institute of Information Technology, Hyderabad}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A diffusion model knows a good deal about the image it is drawing long before the image is clean: which objects it contains, where they sit, and how far away they are. We introduce \sprout{} (\textbf{S}elf-\textbf{PRO}mpting thro\textbf{U}gh \textbf{T}wigs), a method that lets an image generator put this knowledge to use. Small heads, which we call \emph{twigs}, are grown on the generator's features and trained to predict segmentation, depth and object presence. During sampling, the presence twig reads the half-finished image, and the objects it predicts are written back into the prompt, so the model is guided by what it has already started to draw. \sprout{} needs no caption, no external detector and no change to the generator beyond a small adapter. On unconditional COCO generation it cuts KID on Sana from 3.86 to 1.63, and it transfers unchanged to the pixel-space PixelDiT, where it reduces KID by 31\% and raises VLM-judged legibility by $+0.26$. Shuffled-twig controls show that the realism gain comes from the twig's own predictions rather than from prompting alone. Comparing twelve ways of feeding a twig back, we find why \sprout{} works where other feedback fails: a twig helps only when its prediction re-enters the model through a channel the model already obeys strongly, and before the model commits. Hidden-state, layout and residual feedback have no effect, even with ground truth. The same principle gives a restart variant for video editing that improves object placement on unseen DAVIS videos (+0.044 mask IoU) without weakening the edit.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+
+Text-to-image diffusion models are usually driven by a caption. Without one, the same models produce images that are often hard to read: half-formed objects, textures that belong to nothing, scenes that a viewer cannot name. Yet the model is not lost. Its intermediate features already encode segmentation, depth and object identity \citep{dift,hyperfeatures,readout}, and its running estimate of the clean image, $\xhat$, shows recognisable objects early in sampling. The model knows what it is drawing; it simply has no way to tell itself.
+
+We give it one. \sprout{} grows small \emph{twig} networks on a frozen generator's last-block features, following Diffusion Twigs \citep{twigs}, which introduced twigs and loop guidance for graph generation. Each twig predicts a property of the final image. The presence twig predicts which of 133 COCO classes the image will contain. At a few points during sampling, \sprout{} reads this twig, writes its predictions as a short prompt ("a photo containing: person, dog, grass"), and continues sampling with that prompt (Figure~\ref{fig:teaser}). The model has prompted itself.
+
+This simple loop is effective. On unconditional COCO generation with Sana \citep{sana}, \sprout{} reduces KID from 3.86 to 1.63 and the unrecognisable area of the image by 61\%. It transfers without change to PixelDiT \citep{pixeldit}, a pixel-space generator with a different architecture, autoencoder and text encoder, where it reduces KID by 31\% and improves every quality metric we measure. A shuffled control, which feeds the same loop another image's twig output, shows that legibility improves with any sensible object list, but realism improves only with the twig's own predictions.
+
+Why does the prompt work when other feedback does not? Diffusion Twigs fed twig states back into the trunk continuously. We tried this, and four other internal feedback paths, and none of them changed the image, even when we fed back the ground truth. Comparing twelve feedback designs across images and video, we find one rule that separates those that work from those that do not:
+
+\begin{quote}
+\emph{A twig helps only when its prediction re-enters the model through a channel the model already obeys strongly, and only before the model commits to the decision the twig is about.}
+\end{quote}
+
+For text-to-image models the prompt is that channel. For video editing the timing matters most: an editor decides whether an object moves within its first few of 25 steps, so even the true mask is ignored if it arrives later. Restarting the edit from the same noise with the twig's silhouette, supplied from the first step, improves placement on unseen videos.
+
+\paragraph{Contributions.}
+\begin{itemize}\setlength\itemsep{1pt}
+\item \sprout{}, a self-prompting method for image diffusion models built from twigs grown on the generator's features. It improves realism and legibility on two unrelated generators, the latent Sana and the pixel-space PixelDiT (\S\ref{sec:images}).
+\item Controls that separate the effect of prompting from the effect of the twig's content (\S\ref{sec:images}), and an account of when twig feedback helps, supported by six working and six failing designs (\S\ref{sec:channel}, \S\ref{sec:timing}).
+\item \sprout{}-R, a restart variant for video editing with a read pushed away from "no change", which improves localisation on unseen videos without weakening edits (\S\ref{sec:video}).
+\item Short theoretical results that predicted these outcomes before the runs (\S\ref{sec:theory}).
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small,>=Stealth,
+  box/.style={draw,rounded corners=3pt,align=center,inner sep=4pt},
+  trunkb/.style={box,draw=trunk,very thick,fill=trunk!6},
+  twigb/.style={box,draw=twig,thick,fill=twig!8},
+  plain/.style={box,draw=grey},
+  fb/.style={->,very thick,draw=loopc},ar/.style={->,thick,draw=grey}]
+\node[plain] (n) at (0,1.3) {noise};
+\node[trunkb,minimum width=2.7cm] (t) at (2.65,1.3) {frozen generator\\\scriptsize + LoRA};
+\node[plain] (img) at (5.4,1.3) {image};
+\node[twigb] (tw) at (1.55,-0.1) {\scriptsize seg};
+\node[twigb] (td) at (2.65,-0.1) {\scriptsize depth};
+\node[twigb,very thick] (tp) at (3.85,-0.1) {\scriptsize presence};
+\node[box,draw=loopc,dashed,text width=6.3cm] (p) at (2.75,-1.3) {\scriptsize ``a photo containing: person, dog, grass'' \quad (read at steps 6, 10, 14)};
+\draw[ar] (n)--(t); \draw[ar] (t)--(img);
+\draw[ar] (t.south)++(-1.1,0) -- (tw.north); \draw[ar] (t.south) -- (td.north); \draw[ar] (t.south)++(1.2,0) -- (tp.north);
+\draw[ar] (tp.south) -- (tp.south |- p.north);
+\draw[fb] (p.east) to[out=0,in=-30] node[right,font=\scriptsize,text=loopc,pos=0.5]{fed back as the prompt} (t.south east);
+\end{tikzpicture}
+\caption{\sprout{}. Twigs read the generator's features. During sampling, the presence twig's predictions become the prompt for the remaining steps, so the generator prompts itself. The segmentation and depth twigs are trained alongside it but are not fed back.}
+\label{fig:teaser}
+\end{figure}
+
+%=====================================================================
+\section{Related Work}
+
+\paragraph{Diffusion Twigs and loop guidance.}
+\citet{twigs} train a trunk diffusion process jointly with stem (twig) processes for structural properties of molecules and graphs, and feed the stems back during sampling with loop guidance. We bring twigs to large pretrained image and video generators, where the trunk is frozen apart from a small adapter. The paper's continuous, co-evolving loop does not transfer to this setting; a discrete loop through the prompt and an outer loop through a restart do.
+
+\paragraph{Reading diffusion features.}
+Intermediate diffusion features support correspondence \citep{dift}, segmentation and depth \citep{hyperfeatures}, and even physical plausibility \citep{seekphysics}. Readout Guidance \citep{readout} and its DiT version ReaDiT \citep{readit} train small heads on these features and steer sampling by the gradient towards a \emph{user-specified} target pose, depth or layout. Self-guidance \citep{selfguidance} edits images through properties derived from attention. Our twigs are similar heads, but the target is the model's own prediction, not a user input, and the feedback is discrete text rather than a gradient.
+
+\paragraph{Self-guidance and closed loops in sampling.}
+Classifier-free guidance \citep{cfg} and variants such as perturbed-attention guidance \citep{pag} and stochastic self-guidance \citep{ssg} improve samples by contrasting the model with a weakened copy of itself. Self-conditioning \citep{analogbits} feeds the previous $\xhat$ back as an input. Concurrent work guides a frozen pixel-space model with its own samples \citep{pixelselfguide}, adds representation feedback through residual paths \citep{condresid}, or searches latents with a multimodal critic \citep{previewdiff}. Attend-and-Excite \citep{attendexcite} reweights cross-attention so that the prompt's objects appear. These methods use external critics, gradients or continuous internal pathways. \sprout{} instead closes the loop through the prompt, and we show that continuous internal feedback of the same information is ignored in our setting.
+
+\paragraph{Commitment during denoising.}
+Work on critical windows \citep{criticalwindows} and phase transitions \citep{symmetrybreak} shows that diffusion models settle coarse features within narrow time windows, and recent work measures when a model decides what to draw \citep{whendecide}. Restart sampling \citep{restart} re-noises and resamples to correct errors. We turn commitment into a practical constraint on feedback: in video editing the "move or stay" decision is made within a few steps, so feedback must arrive through a restart.
+
+\paragraph{Spatial control and editing.}
+ControlNet \citep{controlnet} and VACE \citep{vace} condition generators on maps and masks drawn by a user. \sprout{}-R produces such a mask from the model's own first pass, so that a text-only edit ("the dog jumps to the left") can benefit from mask conditioning without a user drawing it.
+
+%=====================================================================
+\section{\sprout{}}
+\label{sec:method}
+
+\subsection{Twigs on a frozen generator}
+
+The generator, or \emph{trunk}, is a pretrained flow or diffusion model kept frozen apart from a rank-8 LoRA \citep{lora} on its attention layers. We use Sana-0.6B \citep{sana}, a latent DiT whose $32\times$ autoencoder turns a $512$\,px image into $16\times16$ tokens, and PixelDiT-1.3B \citep{pixeldit}, a pixel-space DiT with $16$\,px patches ($32\times32$ tokens at $512$\,px). A \emph{twig} is a small head $g_\phi$ on the trunk's last-block hidden state $h_t$, conditioned on the noise level $t$. We grow three twigs: per-pixel segmentation over the 133 COCO panoptic classes, relative depth, and class presence, a 133-way multi-label head trained with binary cross-entropy. The trunk and twigs are trained together with
+\begin{equation}
+\label{eq:loss}
+\mathcal{L}=\mathcal{L}_{\text{flow}} + 0.25\,(\mathcal{L}_{\text{seg}}+\mathcal{L}_{\text{depth}}+\mathcal{L}_{\text{pres}}),
+\end{equation}
+where the twigs read $\mathrm{sg}(h_t)$, a stop-gradient copy. The twigs therefore never change the trunk; when we let their losses shape the trunk, realism dropped (\S\ref{sec:channel}). To let the trunk follow both empty and object-list prompts, training prompts are empty 30\% of the time, a list of the image's classes 35\%, and a caption 35\%.
+
+\subsection{Self-prompting}
+\label{sec:selfprompt}
+
+Sampling starts with an empty prompt. At steps $\mathcal{T}=\{6,10,14\}$ of 20 (or $\{2,6,10\}$), the presence twig reads $h_t$ and returns class probabilities $p\in[0,1]^{133}$. \sprout{} turns $p$ into a set $S$ of class names and renders the prompt "a photo containing: $S$". The remaining steps use classifier-free guidance with scale 3 between this prompt and the empty prompt. We consider three reads of $p$:
+\emph{sampled} (include class $c$ with probability $p_c$),
+\emph{threshold} ($p_c>0.5$), and
+\emph{top-3}.
+Sampled reads keep the variety of the trunk's distribution; argmax-style reads can collapse it (\S\ref{sec:theory}). The loop adds three twig reads and one extra guided forward pass per remaining step.
+
+\subsection{\sprout{}-R for video editing}
+\label{sec:restart}
+
+A video editor receives a frame and a description of a change (text, optionally a pose) and produces the next frame. Here the self-prompting loop is replaced by an outer loop (Figure~\ref{fig:restart}). Pass~1 runs a single sampling step of the editor, and a silhouette twig reads it to predict the moved object's mask probabilities $p$. Pass~2 restarts from the same noise with the mask supplied from step zero. The twig is trained only at high noise ($t\in[0.8,1]$), so it cannot copy the target out of $\xhat$; it sees the rendered pose skeleton and reads the edit text through FiLM. Because an unsure twig leans towards "the object stays", we push its read away from the source silhouette $m_{\text{src}}$:
+\begin{equation}
+\label{eq:extrap}
+m = \mathbb{1}\!\left[p + \lambda\,(p - m_{\text{src}}) > \tfrac12\right],
+\end{equation}
+which is classifier-free guidance applied to the twig, with "stay" as the null prediction. A \emph{gated} policy uses $\lambda=3$ plus the editor's motion guidance when the twig predicts a move (IoU with $m_{\text{src}}<0.85$), and $\lambda=0.5$ otherwise.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small,>=Stealth,
+  box/.style={draw,rounded corners=3pt,align=center,inner sep=4pt},
+  trunkb/.style={box,draw=trunk,very thick,fill=trunk!6},
+  twigb/.style={box,draw=twig,thick,fill=twig!8},
+  plain/.style={box,draw=grey},
+  fb/.style={->,very thick,draw=loopc},ar/.style={->,thick,draw=grey}]
+\node[plain] (f) at (0,1.0) {frame $t$\\\scriptsize + edit text};
+\node[trunkb] (p1) at (2.35,1.0) {editor\\\scriptsize pass 1: 1 step};
+\node[twigb] (sil) at (5.0,1.0) {silhouette twig\\\scriptsize pushed read, Eq.~\ref{eq:extrap}};
+\node[trunkb] (p2) at (2.35,-0.6) {editor\\\scriptsize pass 2: same noise};
+\node[plain] (f1) at (5.0,-0.6) {frame $t{+}1$};
+\draw[ar] (f)--(p1); \draw[ar] (p1)--(sil); \draw[ar] (p2)--(f1);
+\draw[ar] (f.south) |- (p2.west);
+\draw[fb] (sil.south) to[out=-120,in=25] node[left,pos=0.5,font=\scriptsize,text=loopc]{mask from step 0} (p2.north east);
+\end{tikzpicture}
+\caption{\sprout{}-R. A silhouette twig reads one step of a first pass; the editor then restarts from the same noise with the twig's mask supplied from the first step, before it commits to moving the object or not.}
+\label{fig:restart}
+\end{figure}
+
+%=====================================================================
+\section{Experimental Setup}
+
+\paragraph{Images.} We train on 15k COCO train2017 images \citep{coco} and evaluate unconditional generation on 200 held-out val2017 images, using the same per-image seeds for every method (PixelDiT: the first 100 of these images). Sana is trained for 6k steps with segmentation and depth twigs; its presence twig is trained for 15k steps. PixelDiT follows Eq.~\eqref{eq:loss} at 512\,px with all three twigs (8k updates, batch 32, one H100 GPU, under two hours), with depth labels from Depth-Anything-V2 \citep{depthanything}. Both use DPM-Solver++ \citep{dpmsolver} with 20 steps.
+
+\paragraph{Video.} Static-camera frame pairs mined from YouTube-VOS (113 test pairs from held-out videos) and DAVIS-2017 (96 pairs, never used for training or for choosing any setting). The base editor W1 is Wan~2.1 VACE-1.3B \citep{wan,vace} with a rank-32 LoRA and dual source/change guidance.
+
+\paragraph{Metrics.}
+\textbf{KID}$\times100$ (lower is better) measures realism against 1,000 COCO crops.
+\textbf{Legibility} (1--5) is a Qwen2.5-VL-7B judge \citep{qwenvl} rating how recognisable an image is; it separates real from corrupted images with AUROC 0.98.
+\textbf{CLIP-IQA} \citep{clipiqa} is a no-reference quality score.
+\textbf{Unrecognisable area} is the fraction of pixels that Mask2Former \citep{mask2former} cannot label with confidence above 0.5.
+\textbf{CLIP} measures caption match.
+For video, \textbf{mask IoU} compares the moved object's segment with the real next frame, \textbf{PSNR} is measured against the real next frame, \textbf{identity} is the DINOv2 \citep{dinov2} similarity of the object crop, and \textbf{change done} is the share of edits that the VLM judge says were carried out.
+
+\paragraph{Controls and statistics.} Every comparison is paired over the same images and noise, with 95\% bootstrap confidence intervals over image ids; \sig\ marks an interval that excludes zero. Each loop has a \textbf{shuffled} control, which feeds the same loop another image's twig output, and where possible an \textbf{oracle}, which feeds the ground truth. Every hypothesis was pre-registered in a research ledger before its run.
+
+%=====================================================================
+\section{Results}
+
+\subsection{\sprout{} on two generators}
+\label{sec:images}
+
+Table~\ref{tab:images} gives the main results on both trunks, and Figure~\ref{fig:kid} isolates realism.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & Method & KID$\downarrow$ & Leg.$\uparrow$ & IQA$\uparrow$ & Unrec.$\downarrow$ \\
+\midrule
+\multirow{4}{*}{\rotatebox{90}{\scriptsize Sana}}
+ & no loop              & 3.86 & 3.06 & 0.798 & 0.337 \\
+ & shuffled list        & 3.36 & 3.36 & 0.850 & 0.285 \\
+ & \sprout{}, threshold & \textbf{1.63} & 3.42 & 0.825 & \textbf{0.130} \\
+ & \sprout{}, sampled   & 2.68 & \textbf{3.46} & \textbf{0.863} & 0.256 \\
+\midrule
+\multirow{5}{*}{\rotatebox{90}{\scriptsize PixelDiT}}
+ & no loop              & 6.06 & 2.87 & 0.744 & 0.287 \\
+ & shuffled list        & 5.77 & 3.06 & \textbf{0.839} & 0.255 \\
+ & \sprout{}, sampled   & 4.49 & \textbf{3.13} & 0.823 & 0.259 \\
+ & \sprout{}, top-3     & \textbf{4.19} & 3.05 & 0.800 & \textbf{0.231} \\
+ & oracle list          & 4.51 & 3.06 & 0.797 & 0.312 \\
+\bottomrule
+\end{tabular}
+\caption{\sprout{} on two unrelated generators, unconditional COCO. KID is $\times100$; Leg.\ is VLM legibility (1--5); IQA is CLIP-IQA; Unrec.\ is the unrecognisable area. Best per generator in bold. On both generators every \sprout{} read improves legibility and IQA over no loop\sig, and the twig's own list beats the shuffled list on KID.}
+\label{tab:images}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=\linewidth, height=4.6cm, bar width=9pt,
+  ymin=0, ymax=7.5, ylabel={KID$\times$100 (lower is better)}, ylabel style={font=\scriptsize},
+  symbolic x coords={Sana,PixelDiT}, xtick=data, xticklabel style={font=\small},
+  yticklabel style={font=\scriptsize}, enlarge x limits=0.45,
+  legend style={font=\scriptsize,at={(0.02,0.98)},anchor=north west,draw=none,fill=none},
+  nodes near coords, nodes near coords style={font=\tiny},
+  axis x line*=bottom, axis y line*=left,
+]
+\addplot[fill=grey!45,draw=none] coordinates {(Sana,3.86) (PixelDiT,6.06)};
+\addplot[fill=grey!80,draw=none] coordinates {(Sana,3.36) (PixelDiT,5.77)};
+\addplot[fill=twig,draw=none] coordinates {(Sana,1.63) (PixelDiT,4.19)};
+\legend{no loop, shuffled list, \sprout{}}
+\end{axis}
+\end{tikzpicture}
+\caption{Realism depends on the twig's content. A shuffled list helps little (Sana $-0.50$, PixelDiT $-0.29$); the twig's own list removes most of the gap (Sana $-2.23$, PixelDiT $-1.87$).}
+\label{fig:kid}
+\end{figure}
+
+\paragraph{\sprout{} transfers across generators.} Sana compresses an image into a $16\times16$ latent; PixelDiT works on raw pixels with a different architecture, data and text encoder. \sprout{} improves both in the same way. On Sana the threshold read reduces KID by 58\% and unrecognisable area by 61\%. On PixelDiT the top-3 read reduces KID by 31\%, and the sampled read raises legibility by $+0.26$ $[+0.14,+0.38]$ and CLIP-IQA by $+0.079$ $[+0.05,+0.12]$. Even a frozen PixelDiT at 1024\,px, with no adapter and only a 3k-step presence twig, gains $+0.51$ legibility\sig\ ($2.16\to2.67$).
+
+\paragraph{Prompting and content are separate effects.} The shuffled control splits the gain in two. Any coherent object list makes the model commit to objects, so a shuffled list already improves legibility and IQA. Realism, however, improves only with the twig's own list: a foreign list contradicts the sketch the trunk has started, while the twig's list agrees with it. On PixelDiT the twig's list is as good as the ground-truth list (KID 4.49 vs.\ 4.51), so the bottleneck is no longer the twig.
+
+\paragraph{With partial conditions.} With depth as the only input, \sprout{} on Sana raises caption match by $+0.36$\sig\ and lowers KID from 5.05 to 3.91, while a shuffled list lowers caption match by $0.72$\sig. When a caption is already supplied, however, the loop hurts, even with the oracle list: the prompt already holds a better description.
+
+\paragraph{Longer-trained twigs help.} Training Sana's presence twig for 15k instead of 2k steps raised its recall on depth-only images from 0.37 to 0.51 and turned a small KID gain into the 58\% reduction above. Once the loop is in place, a better twig gives a better image.
+
+\subsection{Why the prompt: the channel}
+\label{sec:channel}
+
+\sprout{} closes the loop through text. We tested whether other channels could carry the same information. Figure~\ref{fig:channel} compares five channels, holding the twig and timing fixed.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=\linewidth, height=5.2cm, bar width=7pt,
+  xmin=-0.1, xmax=0.6, xlabel={$\Delta$ legibility vs.\ no feedback}, xlabel style={font=\scriptsize},
+  symbolic y coords={resid,route,cont,pixprompt,sanaprompt},
+  ytick=data, yticklabels={{Residual adapter (PixelDiT)},{Layout routing (Sana)},{Hidden-state loop (Sana)},{\sprout{} prompt (PixelDiT)},{\sprout{} prompt (Sana)}},
+  yticklabel style={font=\scriptsize,align=right}, xticklabel style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\scriptsize}, point meta=explicit symbolic,
+  axis x line*=bottom, axis y line*=left, enlarge y limits=0.15,
+]
+\addplot[fill=grey!50,draw=none] coordinates {(0.01,resid)[+0.01] (0.0,route)[n.s.] (0.0,cont)[n.s.]};
+\addplot[fill=twig,draw=none] coordinates {(0.26,pixprompt)[+0.26\sig] (0.355,sanaprompt)[+0.36\sig]};
+\end{axis}
+\end{tikzpicture}
+\caption{Only the prompt carries the twig's information. Hidden-state injection, routing the twig's layout into the segmentation input, and a residual adapter leave legibility unchanged, and their shuffled controls score the same as the true twig. n.s.: no significant change on any metric.}
+\label{fig:channel}
+\end{figure}
+
+\paragraph{Internal channels are ignored.} We first injected the twigs' evolving states into Sana at blocks 0, 9 and 18, close to the original loop guidance. The trunk became dependent on them (switching them off at test time hurts), but replacing them with another image's states barely changed the output, and the loop did not beat twig heads alone (layout mIoU 0.314 vs.\ 0.321). Routing the twig's predicted layout into Sana's segmentation input was neutral, as was loop-aware training. On PixelDiT, a residual adapter that feeds the twig's segmentation back into the token stream left every metric unchanged: legibility $+0.01$ $[-0.05,+0.08]$, and KID 9.23 for both the true and the shuffled layout. Letting the twig losses shape the trunk was harmful (KID$\times10^3$ $9.17\to10.35$ on Sana), which is why \sprout{} uses stop-gradient twigs.
+
+\paragraph{The prompt is obeyed.} Writing the same information as words is the only channel that changes the image. Sana and PixelDiT were both trained to follow text closely, and both respond to \sprout{}. Proposition~1 (\S\ref{sec:theory}) predicts the failures: when the trunk can already infer a property from its own state, re-supplying it through a pathway the trunk has not learned to weight adds nothing.
+
+\subsection{When: before the model commits}
+\label{sec:timing}
+
+\paragraph{Earlier reads help.} On Sana, reading the twig at steps 2/6/10 gives KID 2.64, against 3.11 at steps 6/10/14 (no loop: 3.86). Twig information peaks at intermediate noise ($t\approx0.65$--$0.8$; Proposition~2), and a later read leaves the trunk less room to follow.
+
+\paragraph{Video editors commit within a few steps.} The timing constraint is sharper in video editing. We fed the silhouette twig's prediction, and then the ground-truth mask, into the editor at steps 4/8 or 10/14 of 25. Neither changed the output: even the true mask adds only $+0.011$ to $+0.015$ mask IoU (Figure~\ref{fig:timing}). By then the editor has decided whether the object moves. The same true mask supplied from step zero gives $+0.171$ mask IoU and $+2.03$ dB PSNR on text edits, inside the range that our restart analysis predicted ($+0.10$ to $+0.16$) before the run.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=\linewidth, height=4.2cm, bar width=8pt,
+  xmin=-0.02, xmax=0.21, xlabel={$\Delta$ mask IoU vs.\ editor alone}, xlabel style={font=\scriptsize},
+  symbolic y coords={mid,twig,oracle}, ytick=data,
+  yticklabels={{True mask, fed mid-trajectory},{\sprout{}-R, gated (DAVIS)},{True mask, from step 0}},
+  yticklabel style={font=\scriptsize,align=right}, xticklabel style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\scriptsize}, point meta=explicit symbolic,
+  axis x line*=bottom, axis y line*=left, enlarge y limits=0.25,
+]
+\addplot[fill=grey!50,draw=none] coordinates {(0.013,mid)[+0.01]};
+\addplot[fill=twig,draw=none] coordinates {(0.044,twig)[+0.044\sig] (0.171,oracle)[+0.171\sig]};
+\end{axis}
+\end{tikzpicture}
+\caption{Timing decides whether the editor listens. The true mask given partway through sampling is ignored; the same mask from the first step gives $+0.171$. \sprout{}-R, which predicts the mask itself, recovers part of this gain on unseen DAVIS videos.}
+\label{fig:timing}
+\end{figure}
+
+\subsection{\sprout{}-R for video editing}
+\label{sec:video}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+vs.\ W1 editor & IoU & PSNR & Ident. & Done \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{YouTube-VOS, text edits}} \\
+\quad $\lambda=0.5$          & \textbf{+0.059}\sig & \textbf{+0.59}\sig & \textbf{+0.025}\sig & 0.912 / 0.947 \\
+\quad gated, fresh noise     & +0.036\sig & +0.26\sig & +0.008 & \textbf{0.947} / 0.938 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{DAVIS (unseen videos), text edits}} \\
+\quad $\lambda=0.5$          & +0.038\sig & \textbf{+0.38}\sig & \textbf{+0.038}\sig & 0.708 / 0.760 \\
+\quad gated, fresh noise     & \textbf{+0.044}\sig & +0.25\sig & +0.019 & \textbf{0.781} / 0.771 \\
+\midrule
+shifted silhouette           & $-0.084$ & $-0.96$ & $-0.112$ & -- \\
+\bottomrule
+\end{tabular}
+\caption{\sprout{}-R, paired against the W1 editor. IoU is mask IoU; Ident.\ is DINOv2 identity; Done is the VLM "change done" rate, \sprout{}-R / W1. The gated policy improves placement and fidelity while keeping edit strength at least level with W1. Best per dataset in bold.}
+\label{tab:video}
+\end{table}
+
+Table~\ref{tab:video} shows the restart. With the read of Eq.~\eqref{eq:extrap} at $\lambda=0.5$, \sprout{}-R improves mask IoU, PSNR and identity on both datasets, but the judge sees slightly fewer completed edits: an unsure twig still leans towards "stay". The gated policy pushes harder ($\lambda=3$ with motion guidance) only where the twig predicts a move. Confirmed on fresh noise, it improves mask IoU on YouTube-VOS ($+0.036$\sig) and on the unseen DAVIS videos ($+0.044$\sig), with change done level with or above W1 and no loss of identity. Moving the twig's silhouette to a wrong position drops mask IoU by 0.08\sig, so pass~2 really follows the twig.
+
+The twig matters as much as the restart. A twig trained on all noise levels and read late copies the editor's failed output back and gains nothing, as the restart analysis predicts (Proposition~3). Training it only at high noise, where $\xhat$ cannot leak the target, is what makes its read useful.
+
+%=====================================================================
+\section{Analysis}
+\label{sec:theory}
+
+We state the results informally; derivations and toy checks are in the released materials.
+
+\paragraph{Proposition 1 (redundant feedback).} If a property $y$ is a function of the trunk's state, $y=f(x_t)$, conditioning on $y$ cannot change the optimal score: $\nabla\log p(x_t\mid y)=\nabla\log p(x_t)$. Feedback helps only when the trunk cannot already read $y$, or when the channel carries $y$ with more weight than the trunk gives its own state. Internal channels fail the second condition. A caption makes \sprout{} redundant.
+
+\paragraph{Proposition 2 (when twigs are informative).} The information a twig adds about the final sample, beyond what the trunk already uses, peaks at intermediate noise. We measure the peak at $t\approx0.65$--$0.8$, which matches where reads work best.
+
+\paragraph{Sampled reads keep variety.} Feeding back the argmax of the twig's posterior collapses the sample distribution onto its modes, while sampling the read keeps the joint distribution exact. An argmax early read dropped object vocabulary to 103 and produced 17\% sky-only images; sampled reads keep a vocabulary of 179--255 (no loop: 278).
+
+\paragraph{Proposition 3 (restart as a Gibbs step).} A restart is one Gibbs step on (frame, mask). It helps if and only if the twig's mask is better than what pass~1 would produce, approximately $0.89\cdot\mathrm{IoU}_{\text{twig}}>\mathrm{IoU}_{\text{pass 1}}$. This predicted the size of the oracle restart gain, the sign of the shifted control and the null result of a late-read twig.
+
+\paragraph{Pushed reads.} Eq.~\eqref{eq:extrap} is the Bayes-optimal read when missing a real move costs $1+2\lambda$ times more than inventing one. Under this cost, thresholding at $\frac12$ is biased towards "stay", which is what we observed.
+
+%=====================================================================
+\section{Discussion}
+
+\paragraph{What makes \sprout{} work.} The analysis tells a practitioner where to spend effort. A better twig helps only after the right channel and timing are in place: a longer-trained presence twig turned a small gain into a 58\% KID reduction on Sana, and on PixelDiT the twig already matches the oracle list. No amount of twig accuracy rescues a channel the model ignores; even the ground truth fails there.
+
+\paragraph{Cost.} Twigs are small heads on a frozen generator. \sprout{} adds three twig reads and one guided pass per remaining step; \sprout{}-R costs about 1.1 sampling passes, because pass~1 stops after one step. Training PixelDiT's adapter and three twigs took under two hours on one H100.
+
+\paragraph{Remaining gap.} PixelDiT with \sprout{} (KID 4.19) still trails Sana with \sprout{} (1.63). Most of the gap is present without the loop (6.06 vs.\ 3.86), so it reflects the adapted generators rather than the loop, which transfers.
+
+%=====================================================================
+\section{Conclusion}
+
+\sprout{} lets a diffusion model prompt itself with twigs grown on its own features. Writing the twig's predicted objects into the prompt improves realism and legibility on two unrelated image generators, and a restart variant improves object placement in video editing. The same information fed back through hidden states, layout inputs or residual adapters, even when it is the ground truth, has no effect. A model will listen to its own predictions, but only through a channel it already obeys and only before it has made up its mind.
+
+\section*{Limitations}
+
+Our image results are unconditional or depth-only; with a caption \sprout{} hurts, which limits its use in standard text-to-image settings. PixelDiT is evaluated on 100 test images, while Sana uses 200; KID on 100 images has larger variance (about $\pm0.5$). The VLM judge ran in fp16 for PixelDiT and bf16 for Sana. The video setting covers short, static-camera edits, and text-only edits still have lower absolute mask IoU than pose-guided ones. Our analysis is informal and assumes idealised score models.
+
+\section*{Acknowledgments}
+Experiments in this work were run and tracked with OpenResearch~\citep{openresearch}.
+
+\begin{thebibliography}{99}\setlength\itemsep{1pt}\small
+\bibitem[Mercatali et~al.(2024)]{twigs} Giangiacomo Mercatali, Yogesh Verma, Andre Freitas, and Vikas Garg. 2024. Diffusion Twigs with Loop Guidance for Conditional Graph Generation. In \emph{NeurIPS}. arXiv:2410.24012.
+\bibitem[Ho and Salimans(2022)]{cfg} Jonathan Ho and Tim Salimans. 2022. Classifier-Free Diffusion Guidance. arXiv:2207.12598.
+\bibitem[Luo et~al.(2024)]{readout} Grace Luo, Trevor Darrell, Oliver Wang, Dan B Goldman, and Aleksander Holynski. 2024. Readout Guidance: Learning Control from Diffusion Features. In \emph{CVPR}. arXiv:2312.07536.
+\bibitem[ReaDiT(2026)]{readit} ReaDiT Guidance: Control for Image and Video Generation using Diffusion Transformer Features. 2026. arXiv:2609.04649.
+\bibitem[Epstein et~al.(2023)]{selfguidance} Dave Epstein, Allan Jabri, Ben Poole, Alexei A. Efros, and Aleksander Holynski. 2023. Diffusion Self-Guidance for Controllable Image Generation. In \emph{NeurIPS}. arXiv:2306.00986.
+\bibitem[Tang et~al.(2023)]{dift} Luming Tang, Menglin Jia, Qianqian Wang, Cheng Perng Phoo, and Bharath Hariharan. 2023. Emergent Correspondence from Image Diffusion. In \emph{NeurIPS}. arXiv:2306.03881.
+\bibitem[Luo et~al.(2023)]{hyperfeatures} Grace Luo, Lisa Dunlap, Dong Huk Park, Aleksander Holynski, and Trevor Darrell. 2023. Diffusion Hyperfeatures: Searching Through Time and Space for Semantic Correspondence. In \emph{NeurIPS}. arXiv:2305.14334.
+\bibitem[Seeking Physics(2026)]{seekphysics} Seeking Physics in Diffusion Noise. 2026. arXiv:2603.14294.
+\bibitem[Ahn et~al.(2024)]{pag} Donghoon Ahn et~al. 2024. Self-Rectifying Diffusion Sampling with Perturbed-Attention Guidance. In \emph{ECCV}. arXiv:2403.17377.
+\bibitem[Stochastic Self-Guidance(2025)]{ssg} Stochastic Self-Guidance for Training-Free Enhancement of Diffusion Models. 2025. arXiv:2508.12880.
+\bibitem[Chen et~al.(2023)]{analogbits} Ting Chen, Ruixiang Zhang, and Geoffrey Hinton. 2023. Analog Bits: Generating Discrete Data using Diffusion Models with Self-Conditioning. In \emph{ICLR}. arXiv:2208.04202.
+\bibitem[Pixel Self-Guidance(2026)]{pixelselfguide} A Frozen Pixel-Space Diffusion Model Can Guide Itself with Its Own Samples. 2026. arXiv:2607.29122.
+\bibitem[Conditioning Residuals(2025)]{condresid} Conditioning Residuals for Diffusion Models via Representation Feedback. 2025. arXiv:2505.10999.
+\bibitem[PreviewDiff(2026)]{previewdiff} PreviewDiff: Multimodal Critic-Guided Search over Diffusion Latents. 2026. arXiv:2609.36199.
+\bibitem[Chefer et~al.(2023)]{attendexcite} Hila Chefer, Yuval Alaluf, Yael Vinker, Lior Wolf, and Daniel Cohen-Or. 2023. Attend-and-Excite: Attention-Based Semantic Guidance for Text-to-Image Diffusion Models. In \emph{SIGGRAPH}. arXiv:2301.13826.
+\bibitem[Li and Chen(2024)]{criticalwindows} Marvin Li and Sitan Chen. 2024. Critical Windows: Non-Asymptotic Theory for Feature Emergence in Diffusion Models. In \emph{ICML}. arXiv:2403.01633.
+\bibitem[Symmetry Breaking(2026)]{symmetrybreak} Concurrence of Symmetry Breaking and Nonlocality Phase Transitions in Diffusion Models. 2026. arXiv:2605.04830.
+\bibitem[When Decide(2026)]{whendecide} When Does a Diffusion Model Decide What to Draw? 2026. arXiv:2610.05645.
+\bibitem[Xu et~al.(2023)]{restart} Yilun Xu, Mingyang Deng, Xiang Cheng, Yonglong Tian, Ziming Liu, and Tommi Jaakkola. 2023. Restart Sampling for Improving Generative Processes. In \emph{NeurIPS}. arXiv:2306.14878.
+\bibitem[Zhang et~al.(2023)]{controlnet} Lvmin Zhang, Anyi Rao, and Maneesh Agrawala. 2023. Adding Conditional Control to Text-to-Image Diffusion Models. In \emph{ICCV}. arXiv:2302.05543.
+\bibitem[Jiang et~al.(2025)]{vace} Zeyinzi Jiang et~al. 2025. VACE: All-in-One Video Creation and Editing. arXiv:2503.07598.
+\bibitem[Wan Team(2025)]{wan} Wan Team. 2025. Wan: Open and Advanced Large-Scale Video Generative Models. arXiv:2503.20314.
+\bibitem[Xie et~al.(2025)]{sana} Enze Xie et~al. 2025. SANA: Efficient High-Resolution Image Synthesis with Linear Diffusion Transformers. In \emph{ICLR}. arXiv:2410.10629.
+\bibitem[PixelDiT(2025)]{pixeldit} PixelDiT: Pixel Diffusion Transformers for Image Generation. 2025. arXiv:2511.20645.
+\bibitem[Hu et~al.(2022)]{lora} Edward J. Hu et~al. 2022. LoRA: Low-Rank Adaptation of Large Language Models. In \emph{ICLR}. arXiv:2106.09685.
+\bibitem[Lin et~al.(2014)]{coco} Tsung-Yi Lin et~al. 2014. Microsoft COCO: Common Objects in Context. In \emph{ECCV}.
+\bibitem[Yang et~al.(2024)]{depthanything} Lihe Yang et~al. 2024. Depth Anything V2. arXiv:2406.09414.
+\bibitem[Lu et~al.(2022)]{dpmsolver} Cheng Lu, Yuhao Zhou, Fan Bao, Jianfei Chen, Chongxuan Li, and Jun Zhu. 2022. DPM-Solver++: Fast Solver for Guided Sampling of Diffusion Probabilistic Models. arXiv:2211.01095.
+\bibitem[Bai et~al.(2025)]{qwenvl} Shuai Bai et~al. 2025. Qwen2.5-VL Technical Report. arXiv:2502.13923.
+\bibitem[Wang et~al.(2023)]{clipiqa} Jianyi Wang, Kelvin C.K. Chan, and Chen Change Loy. 2023. Exploring CLIP for Assessing the Look and Feel of Images. In \emph{AAAI}. arXiv:2207.12396.
+\bibitem[Cheng et~al.(2022)]{mask2former} Bowen Cheng, Ishan Misra, Alexander G. Schwing, Alexander Kirillov, and Rohit Girdhar. 2022. Masked-attention Mask Transformer for Universal Image Segmentation. In \emph{CVPR}. arXiv:2112.01527.
+\bibitem[Oquab et~al.(2024)]{dinov2} Maxime Oquab et~al. 2024. DINOv2: Learning Robust Visual Features without Supervision. \emph{TMLR}. arXiv:2304.07193.
+\bibitem[alphaXiv(2026)]{openresearch} alphaXiv. 2026. OpenResearch: The local-first harness and workspace for research agents. \url{https://github.com/alphaXiv/OpenResearch}.
+\end{thebibliography}
+
+\end{document}

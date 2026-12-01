@@ -150,9 +150,11 @@ def score(args, splits):
     kid = sweep_kid(str(args.out), str(args.kid), splits, bs=8, key="variant")
     report(step=1)
     caps = {str(r["id"]): r["captions"] for r in read_json(args.coco / "meta_val.json")}
-    ev = Evaluators(names, splits["box_names"], "cuda:3", need=("clip", "seg"))
+    NGPU = torch.cuda.device_count()   # judge sharded over all but the last GPU; scorers on the last
+    EVDEV = f"cuda:{NGPU - 1}"
+    ev = Evaluators(names, splits["box_names"], EVDEV, need=("clip", "seg"))
     ref_dir, m2f = args.out / "refs", args.out / "m2f"
-    ref_m2f_maps(ev, ref_dir, m2f, ids, device="cuda:3", bs=2)
+    ref_m2f_maps(ev, ref_dir, m2f, ids, device=EVDEV, bs=2)
     report(step=2)
     # Qwen2.5-VL-7B does not fit one 11 GB card: shard it over GPUs 0-2 (fp16; Turing has no fast bf16).
     judge = Judge.__new__(Judge)
@@ -161,11 +163,11 @@ def score(args, splits):
     judge.proc.tokenizer.padding_side = "left"
     judge.model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
         JUDGE_MODEL, torch_dtype=torch.float16, device_map="balanced",
-        max_memory={0: "9GiB", 1: "9GiB", 2: "9GiB", 3: "0GiB"}).eval()
+        max_memory={**{i: ("10GiB" if NGPU == 3 else "9GiB") for i in range(NGPU - 1)}, NGPU - 1: "0GiB"}).eval()
     judge.dev = judge.model.get_input_embeddings().weight.device
     variants = [f"pixeldit_{a}" for a in ARMS]
     df = rescore([(str(args.out), variants)], ref_dir, m2f, {"captions": caps}, names, ids,
-                 str(args.out / "scores.csv"), vlm_subsets=(0,), device="cuda:3", bs=2, judge=judge, ev=ev)
+                 str(args.out / "scores.csv"), vlm_subsets=(0,), device=EVDEV, bs=2, judge=judge, ev=ev)
     report(step=3)
     by = {v: df[df.variant == v].set_index("image_id").loc[ids] for v in variants}
     scalar = ("unrecognisable_frac", "vlm_legible", "iqa_quality")

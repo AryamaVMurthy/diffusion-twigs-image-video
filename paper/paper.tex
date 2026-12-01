@@ -33,7 +33,7 @@
 \maketitle
 
 \begin{abstract}
-A diffusion model knows a good deal about the image it is drawing long before the image is clean: which objects it contains, where they sit, and how far away they are. We introduce \sprout{} (\textbf{S}elf-\textbf{PRO}mpting thro\textbf{U}gh \textbf{T}wigs), a method that lets an image generator put this knowledge to use. Small heads, which we call \emph{twigs}, are grown on the generator's features and trained to predict segmentation, depth and object presence. During sampling, the presence twig reads the half-finished image, and the objects it predicts are written back into the prompt, so the model is guided by what it has already started to draw. \sprout{} needs no caption, no external detector and no change to the generator beyond a small adapter. On unconditional COCO generation it cuts KID on Sana from 3.86 to 1.63, and it transfers unchanged to the pixel-space PixelDiT, where it reduces KID by 31\% and raises VLM-judged legibility by $+0.26$. Shuffled-twig controls show that the realism gain comes from the twig's own predictions rather than from prompting alone. Comparing twelve ways of feeding a twig back, we find why \sprout{} works where other feedback fails: a twig helps only when its prediction re-enters the model through a channel the model already obeys strongly, and before the model commits. Hidden-state, layout and residual feedback have no effect, even with ground truth. The same principle gives a restart variant for video editing that improves object placement on unseen DAVIS videos (+0.044 mask IoU) without weakening the edit.
+A diffusion model knows a good deal about the image it is drawing long before the image is clean: which objects it contains, where they sit, and how far away they are. We introduce \sprout{} (\textbf{S}elf-\textbf{PRO}mpting thro\textbf{U}gh \textbf{T}wigs), a method that lets an image generator put this knowledge to use. Small heads, which we call \emph{twigs}, are grown on the generator's features and trained to predict segmentation, depth and object presence. During sampling, the presence twig reads the half-finished image, and the objects it predicts are written back into the prompt, so the model is guided by what it has already started to draw. \sprout{} needs no caption, no external detector and no change to the generator beyond a small adapter. On unconditional COCO generation it cuts KID on Sana from 3.86 to 1.63, and it transfers unchanged to the pixel-space PixelDiT, where it reduces KID by 33\% and raises VLM-judged legibility by $+0.22$. Shuffled-twig controls show that the realism gain comes from the twig's own predictions rather than from prompting alone. Comparing twelve ways of feeding a twig back, we find why \sprout{} works where other feedback fails: a twig helps only when its prediction re-enters the model through a channel the model already obeys strongly, and before the model commits. Hidden-state, layout and residual feedback have no effect, even with ground truth. The same principle gives a restart variant for video editing that improves object placement on unseen DAVIS videos (+0.044 mask IoU) without weakening the edit.
 \end{abstract}
 
 %=====================================================================
@@ -43,7 +43,7 @@ Text-to-image diffusion models are usually driven by a caption. Without one, the
 
 We give it one. \sprout{} grows small \emph{twig} networks on a frozen generator's last-block features, following Diffusion Twigs \citep{twigs}, which introduced twigs and loop guidance for graph generation. Each twig predicts a property of the final image. The presence twig predicts which of 133 COCO classes the image will contain. At a few points during sampling, \sprout{} reads this twig, writes its predictions as a short prompt ("a photo containing: person, dog, grass"), and continues sampling with that prompt (Figure~\ref{fig:teaser}). The model has prompted itself.
 
-This simple loop is effective. On unconditional COCO generation with Sana \citep{sana}, \sprout{} reduces KID from 3.86 to 1.63 and the unrecognisable area of the image by 61\%. It transfers without change to PixelDiT \citep{pixeldit}, a pixel-space generator with a different architecture, autoencoder and text encoder, where it reduces KID by 31\% and improves every quality metric we measure. A shuffled control, which feeds the same loop another image's twig output, shows that legibility improves with any sensible object list, but realism improves only with the twig's own predictions.
+This simple loop is effective. On unconditional COCO generation with Sana \citep{sana}, \sprout{} reduces KID from 3.86 to 1.63 and the unrecognisable area of the image by 61\%. It transfers without change to PixelDiT \citep{pixeldit}, a pixel-space generator with a different architecture, autoencoder and text encoder, where it reduces KID by 33\% and improves every quality metric we measure. A shuffled control, which feeds the same loop another image's twig output, shows that legibility improves with any sensible object list, but realism improves only with the twig's own predictions.
 
 Why does the prompt work when other feedback does not? Diffusion Twigs fed twig states back into the trunk continuously. We tried this, and four other internal feedback paths, and none of them changed the image, even when we fed back the ground truth. Comparing twelve feedback designs across images and video, we find one rule that separates those that work from those that do not:
 
@@ -159,7 +159,7 @@ which is classifier-free guidance applied to the twig, with "stay" as the null p
 %=====================================================================
 \section{Experimental Setup}
 
-\paragraph{Images.} We train on 15k COCO train2017 images \citep{coco} and evaluate unconditional generation on 200 held-out val2017 images, using the same per-image seeds for every method (PixelDiT: the first 100 of these images). Sana is trained for 6k steps with segmentation and depth twigs; its presence twig is trained for 15k steps. PixelDiT follows Eq.~\eqref{eq:loss} at 512\,px with all three twigs (8k updates, batch 32, one H100 GPU, under two hours), with depth labels from Depth-Anything-V2 \citep{depthanything}. Both use DPM-Solver++ \citep{dpmsolver} with 20 steps.
+\paragraph{Images.} We train on 15k COCO train2017 images \citep{coco} and evaluate unconditional generation on 200 held-out val2017 images, using the same per-image seeds for every method. Sana is trained for 6k steps with segmentation and depth twigs; its presence twig is trained for 15k steps. PixelDiT follows Eq.~\eqref{eq:loss} at 512\,px with all three twigs (8k updates, batch 32, one H100 GPU, under two hours), with depth labels from Depth-Anything-V2 \citep{depthanything}. Both use DPM-Solver++ \citep{dpmsolver} with 20 steps.
 
 \paragraph{Video.} Static-camera frame pairs mined from YouTube-VOS (113 test pairs from held-out videos) and DAVIS-2017 (96 pairs, never used for training or for choosing any setting). The base editor W1 is Wan~2.1 VACE-1.3B \citep{wan,vace} with a rank-32 LoRA and dual source/change guidance.
 
@@ -195,12 +195,13 @@ Table~\ref{tab:images} gives the main results on both trunks, Figure~\ref{fig:ki
  & \sprout{}, threshold & \textbf{1.63} & 3.42 & 0.825 & \textbf{0.130} \\
  & \sprout{}, sampled   & 2.68 & \textbf{3.46} & \textbf{0.863} & 0.256 \\
 \midrule
-\multirow{5}{*}{\rotatebox{90}{\scriptsize PixelDiT}}
- & no loop              & 6.06 & 2.87 & 0.744 & 0.287 \\
- & shuffled list        & 5.77 & 3.06 & \textbf{0.839} & 0.255 \\
- & \sprout{}, sampled   & 4.49 & \textbf{3.13} & 0.823 & 0.259 \\
- & \sprout{}, top-3     & \textbf{4.19} & 3.05 & 0.800 & \textbf{0.231} \\
- & oracle list          & 4.51 & 3.06 & 0.797 & 0.312 \\
+\multirow{6}{*}{\rotatebox{90}{\scriptsize PixelDiT}}
+ & no loop              & 5.47 & 2.88 & 0.749 & 0.311 \\
+ & shuffled list        & 5.90 & 3.03 & 0.824 & 0.295 \\
+ & \sprout{}, sampled   & \textbf{3.64} & \textbf{3.10} & 0.811 & 0.260 \\
+ & \sprout{}, top-3     & 3.88 & 3.03 & 0.801 & \textbf{0.211} \\
+ & \sprout{}, seg-derived & 4.04 & 3.07 & \textbf{0.826} & 0.248 \\
+ & oracle list          & 4.05 & 3.07 & 0.797 & 0.286 \\
 \bottomrule
 \end{tabular}
 \caption{\sprout{} on two unrelated generators, unconditional COCO. KID is $\times100$; Leg.\ is VLM legibility (1--5); IQA is CLIP-IQA; Unrec.\ is the unrecognisable area. Best per generator in bold. On both generators every \sprout{} read improves legibility and IQA over no loop\sig, and the twig's own list beats the shuffled list on KID.}
@@ -219,9 +220,9 @@ Table~\ref{tab:images} gives the main results on both trunks, Figure~\ref{fig:ki
   nodes near coords, nodes near coords style={font=\tiny},
   axis x line*=bottom, axis y line*=left,
 ]
-\addplot[fill=grey!45,draw=none] coordinates {(Sana,3.86) (PixelDiT,6.06)};
-\addplot[fill=grey!80,draw=none] coordinates {(Sana,3.36) (PixelDiT,5.77)};
-\addplot[fill=twig,draw=none] coordinates {(Sana,1.63) (PixelDiT,4.19)};
+\addplot[fill=grey!45,draw=none] coordinates {(Sana,3.86) (PixelDiT,5.47)};
+\addplot[fill=grey!80,draw=none] coordinates {(Sana,3.36) (PixelDiT,5.90)};
+\addplot[fill=twig,draw=none] coordinates {(Sana,1.63) (PixelDiT,3.64)};
 \legend{no loop, shuffled list, \sprout{}}
 \end{axis}
 \end{tikzpicture}}
@@ -229,7 +230,7 @@ Table~\ref{tab:images} gives the main results on both trunks, Figure~\ref{fig:ki
 \label{fig:kid}
 \end{figure}
 
-\paragraph{\sprout{} transfers across generators.} Sana compresses an image into a $16\times16$ latent; PixelDiT works on raw pixels with a different architecture, data and text encoder. \sprout{} improves both in the same way. On Sana the threshold read reduces KID by 58\% and unrecognisable area by 61\%. On PixelDiT the top-3 read reduces KID by 31\%, and the sampled read raises legibility by $+0.26$ $[+0.14,+0.38]$ and CLIP-IQA by $+0.079$ $[+0.05,+0.12]$. Even a frozen PixelDiT at 1024\,px, with no adapter and only a 3k-step presence twig, gains $+0.51$ legibility\sig\ ($2.16\to2.67$).
+\paragraph{\sprout{} transfers across generators.} Sana compresses an image into a $16\times16$ latent; PixelDiT works on raw pixels with a different architecture, data and text encoder. \sprout{} improves both in the same way. On Sana the threshold read reduces KID by 58\% and unrecognisable area by 61\%. On PixelDiT the sampled read reduces KID by 33\% ($5.47\to3.64$), raises legibility by $+0.22$ $[+0.14,+0.31]$ and CLIP-IQA by $+0.062$ $[+0.04,+0.09]$, and lowers unrecognisable area by $0.052$ $[0.009,0.095]$ (paired bootstrap, 200 images). Even a frozen PixelDiT at 1024\,px, with no adapter and only a 3k-step presence twig, gains $+0.51$ legibility\sig\ ($2.16\to2.67$).
 
 \begin{figure*}[t]
 \centering
@@ -241,7 +242,7 @@ Table~\ref{tab:images} gives the main results on both trunks, Figure~\ref{fig:ki
 \label{fig:qual}
 \end{figure*}
 
-\paragraph{Prompting and content are separate effects.} The shuffled control splits the gain in two. Any coherent object list makes the model commit to objects, so a shuffled list already improves legibility and IQA. Realism, however, improves only with the twig's own list: a foreign list contradicts the sketch the trunk has started, while the twig's list agrees with it. On PixelDiT the twig's list is as good as the ground-truth list (KID 4.49 vs.\ 4.51), so the bottleneck is no longer the twig.
+\paragraph{Prompting and content are separate effects.} The shuffled control splits the gain in two. Any coherent object list makes the model commit to objects, so a shuffled list already improves legibility and IQA. Realism, however, improves only with the twig's own list: a foreign list contradicts the sketch the trunk has started, while the twig's list agrees with it. On PixelDiT the twig's list is even better than the ground-truth list (KID 3.64 vs.\ 4.05): it names what the trunk is already drawing, so it contradicts the sketch less. The bottleneck is no longer the twig.
 
 \paragraph{With partial conditions.} With depth as the only input, \sprout{} on Sana raises caption match by $+0.36$\sig\ and lowers KID from 5.05 to 3.91, while a shuffled list lowers caption match by $0.72$\sig. When a caption is already supplied, however, the loop hurts, even with the oracle list: the prompt already holds a better description.
 
@@ -265,7 +266,7 @@ Table~\ref{tab:images} gives the main results on both trunks, Figure~\ref{fig:ki
   axis x line*=bottom, axis y line*=left, enlarge y limits=0.15,
 ]
 \addplot[fill=grey!50,draw=none] coordinates {(0.01,resid)[+0.01] (0.0,route)[n.s.] (0.0,cont)[n.s.]};
-\addplot[fill=twig,draw=none] coordinates {(0.26,pixprompt)[+0.26\sig] (0.355,sanaprompt)[+0.36\sig]};
+\addplot[fill=twig,draw=none] coordinates {(0.22,pixprompt)[+0.22\sig] (0.355,sanaprompt)[+0.36\sig]};
 \end{axis}
 \end{tikzpicture}}
 \caption{Only the prompt carries the twig's information. Hidden-state injection, routing the twig's layout into the segmentation input, and a residual adapter leave legibility unchanged, and their shuffled controls score the same as the true twig. n.s.: no significant change on any metric.}
@@ -333,6 +334,8 @@ Table~\ref{tab:video} shows the restart. With the read of Eq.~\eqref{eq:extrap} 
 
 The twig matters as much as the restart. A twig trained on all noise levels and read late copies the editor's failed output back and gains nothing, as the restart analysis predicts (Proposition~3). Training it only at high noise, where $\xhat$ cannot leak the target, is what makes its read useful.
 
+\paragraph{The twig can also choose the noise.} Because pass~1 of \sprout{}-R stops after one step, reading the twig on several initial noises is cheap. We draw $K=4$ noises, read the silhouette twig on each, and keep the noise whose twig map is most confident, $\frac1{|R|}\sum_{R}|2p-1|$ over the twig-or-source region $R$. Against picking one of the same four noises at random, which costs the same, twig-scored selection raises DINOv2 identity by $+0.027$ $[+0.011,+0.045]$ on YouTube-VOS (113 edits), with mask IoU ($+0.010$) and change done ($0.938$ vs.\ $0.912$) also higher but within noise. Averaging the four twig maps instead (a consensus mask) does not help: it blurs the silhouette and lowers identity by $0.016$. So the twig is useful not only as a mask but as a judge of which sample the trunk is likely to edit cleanly.
+
 %=====================================================================
 \section{Analysis}
 \label{sec:theory}
@@ -356,7 +359,7 @@ We state the results informally; derivations are in Appendix~\ref{app:theory}.
 
 \paragraph{Cost.} Twigs are small heads on a frozen generator. \sprout{} adds three twig reads and one guided pass per remaining step; \sprout{}-R costs about 1.1 sampling passes, because pass~1 stops after one step. Training PixelDiT's adapter and three twigs took under two hours on one H100.
 
-\paragraph{Remaining gap.} PixelDiT with \sprout{} (KID 4.19) still trails Sana with \sprout{} (1.63). Most of the gap is present without the loop (6.06 vs.\ 3.86), so it reflects the adapted generators rather than the loop, which transfers.
+\paragraph{Remaining gap.} PixelDiT with \sprout{} (KID 3.64) still trails Sana with \sprout{} (1.63). Most of the gap is present without the loop (5.47 vs.\ 3.86), so it reflects the adapted generators rather than the loop, which transfers.
 
 %=====================================================================
 \section{Conclusion}
@@ -365,7 +368,7 @@ We state the results informally; derivations are in Appendix~\ref{app:theory}.
 
 \section*{Limitations}
 
-Our image results are unconditional or depth-only; with a caption \sprout{} hurts, which limits its use in standard text-to-image settings. PixelDiT is evaluated on 100 test images, while Sana uses 200; KID on 100 images has larger variance (about $\pm0.5$). The VLM judge ran in fp16 for PixelDiT and bf16 for Sana. The video setting covers short, static-camera edits, and text-only edits still have lower absolute mask IoU than pose-guided ones. Our analysis is informal and assumes idealised score models.
+Our image results are unconditional or depth-only; with a caption \sprout{} hurts, which limits its use in standard text-to-image settings. Both generators use the same 200 test images, where KID has a standard error of about $\pm0.3$. The VLM judge ran in fp16 for PixelDiT and bf16 for Sana. The video setting covers short, static-camera edits, and text-only edits still have lower absolute mask IoU than pose-guided ones. Our analysis is informal and assumes idealised score models.
 
 \section*{Acknowledgments}
 Experiments in this work were run and tracked with OpenResearch~\citep{openresearch}.

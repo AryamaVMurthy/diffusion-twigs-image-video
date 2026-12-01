@@ -1,0 +1,176 @@
+{
+  "pixeldit": [
+    {
+      "variant": "pixeldit_no_loop",
+      "kid_x100": 5.474877373384448,
+      "kid_std_x100": 0.28646417868468443,
+      "vlm_vocabulary": 233,
+      "vlm_parse_rate": 1.0,
+      "unrecognisable_frac": [
+        0.31111562728881836,
+        0.2667786316871643,
+        0.35490906381607046
+      ],
+      "unrecognisable_frac_delta_vs_off": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "vlm_legible": [
+        2.875,
+        2.815,
+        2.9301249999999994
+      ],
+      "vlm_legible_delta_vs_off": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "iqa_quality": [
+        0.7492753657698631,
+        0.7241315813641995,
+        0.7732549431100487
+      ],
+      "iqa_quality_delta_vs_off": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "variant": "pixeldit_sample",
+      "kid_x100": 3.6444012410843487,
+      "kid_std_x100": 0.2817391122244349,
+      "vlm_vocabulary": 245,
+      "vlm_parse_rate": 1.0,
+      "unrecognisable_frac": [
+        0.25952747344970706,
+        0.22846964406967163,
+        0.2920362100601196
+      ],
+      "unrecognisable_frac_delta_vs_off": [
+        -0.051588153839111306,
+        -0.09261272478103635,
+        -0.006866414546966603
+      ],
+      "vlm_legible": [
+        3.1,
+        3.035,
+        3.165
+      ],
+      "vlm_legible_delta_vs_off": [
+        0.2250000000000001,
+        0.14987499999999992,
+        0.31000000000000005
+      ],
+      "iqa_quality": [
+        0.8112741012126208,
+        0.7887646199017763,
+        0.8319386212863028
+      ],
+      "iqa_quality_delta_vs_off": [
+        0.06199873544275769,
+        0.036850354570895395,
+        0.08659488068334752
+      ]
+    },
+    {
+      "variant": "pixeldit_pag",
+      "kid_x100": 2.98760670332383,
+      "kid_std_x100": 0.19229841684310975,
+      "vlm_vocabulary": 240,
+      "vlm_parse_rate": 1.0,
+      "unrecognisable_frac": [
+        0.26148340225219724,
+        0.2130464367866516,
+        0.30887575674057005
+      ],
+      "unrecognisable_frac_delta_vs_off": [
+        -0.049632225036621125,
+        -0.10447270488739013,
+        0.0038295907974243313
+      ],
+      "vlm_legible": [
+        2.98,
+        2.895,
+        3.065
+      ],
+      "vlm_legible_delta_vs_off": [
+        0.10499999999999998,
+        0.01499999999999968,
+        0.20000000000000018
+      ],
+      "iqa_quality": [
+        0.687482553422451,
+        0.65496571222879,
+        0.7181701887007802
+      ],
+      "iqa_quality_delta_vs_off": [
+        -0.061792812347412074,
+        -0.09387043275684122,
+        -0.02894112626556311
+      ]
+    },
+    {
+      "variant": "pixeldit_pag_sprout",
+      "kid_x100": 2.9592102436345247,
+      "kid_std_x100": 0.2311270489759925,
+      "vlm_vocabulary": 230,
+      "vlm_parse_rate": 1.0,
+      "unrecognisable_frac": [
+        0.1906734848022461,
+        0.15612619256973267,
+        0.22838949298858643
+      ],
+      "unrecognisable_frac_delta_vs_off": [
+        -0.12044214248657226,
+        -0.16633056449890138,
+        -0.07168648719787601
+      ],
+      "vlm_legible": [
+        3.21,
+        3.14,
+        3.285
+      ],
+      "vlm_legible_delta_vs_off": [
+        0.33499999999999996,
+        0.2450000000000001,
+        0.4299999999999997
+      ],
+      "iqa_quality": [
+        0.750332696866244,
+        0.7218526293556207,
+        0.7804137689294293
+      ],
+      "iqa_quality_delta_vs_off": [
+        0.0010573310963809535,
+        -0.032118006119504536,
+        0.03440732502238824
+      ]
+    }
+  ],
+  "sana_published": {
+    "sana_tb_no_loop": {
+      "unrecognisable_frac": 0.337,
+      "vlm_legible": 3.06,
+      "iqa_quality": 0.798,
+      "kid_x100": 3.86,
+      "vlm_vocabulary": 278
+    },
+    "sana_tb_seg_loop_2_6_10": {
+      "unrecognisable_frac": 0.15600000000000003,
+      "vlm_legible": 3.16,
+      "iqa_quality": 0.8430000000000001,
+      "kid_x100": 2.64,
+      "vlm_vocabulary": 179
+    },
+    "sana_tb_presence_top3": {
+      "unrecognisable_frac": 0.13200000000000003,
+      "vlm_legible": 3.295,
+      "iqa_quality": 0.8250000000000001,
+      "kid_x100": 2.95,
+      "vlm_vocabulary": 192
+    }
+  },
+  "notes": "Identical ids, seeds, sampler and scoring code as the published Sana T-B numbers. Differences: Qwen judge runs in fp16 sharded over three 2080 Ti (published: bf16 on L40S); Sana numbers are the published values, not regenerated here."
+}

@@ -242,6 +242,27 @@ Table~\ref{tab:images} gives the main results on both trunks, Figure~\ref{fig:ki
 \label{fig:qual}
 \end{figure*}
 
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+PixelDiT, 200 images & KID$\downarrow$ & Leg.$\uparrow$ & IQA$\uparrow$ & Unrec.$\downarrow$ \\
+\midrule
+no loop                 & 5.47 & 2.88 & 0.749 & 0.311 \\
+SEG \citep{seg}         & 5.55 & 2.91 & 0.708 & 0.271 \\
+PAG \citep{pag}, $s{=}0.25$ & 2.99 & 2.98 & 0.687 & 0.261 \\
+\sprout{}               & 3.64 & 3.10 & \textbf{0.811} & 0.260 \\
+PAG + \sprout{}         & \textbf{2.96} & \textbf{3.21} & 0.750 & \textbf{0.191} \\
+\bottomrule
+\end{tabular}
+\caption{Training-free guidance baselines on the same 200 images, seeds and scorer. PAG at its latent-space default $s{=}3$ collapses to noise on pixel-space PixelDiT (KID 27.6); we report the best of a scale sweep. \sprout{} is complementary to PAG: adding it raises legibility by $+0.23$\sig, CLIP-IQA by $+0.063$\sig\ and lowers unrecognisable area by $0.071$\sig.}
+\label{tab:baselines}
+\end{table}
+
+\paragraph{\sprout{} is complementary to attention guidance.} Table~\ref{tab:baselines} compares \sprout{} with two training-free guidance methods that perturb self-attention, PAG \citep{pag} and SEG \citep{seg}, on the same images. SEG barely changes PixelDiT. PAG needs care: its default scale $s{=}3$ collapses the image to noise on a pixel-space model, and quality falls with scale over $s\in\{0.25,0.5,1,2\}$, so we use $s{=}0.25$. There PAG gives the best KID of the single methods (2.99) but lowers CLIP-IQA by $0.062$\sig: it simplifies scenes rather than completing objects. \sprout{} acts on a different axis, \emph{what} is drawn rather than \emph{how sharply}, and the two add up. PAG + \sprout{} has the best KID, legibility and unrecognisable area of all methods, and improves on PAG alone by $+0.23$ $[0.15,0.32]$ legibility and $-0.071$ $[0.02,0.12]$ unrecognisable area.
+
 \paragraph{Prompting and content are separate effects.} The shuffled control splits the gain in two. Any coherent object list makes the model commit to objects, so a shuffled list already improves legibility and IQA. Realism, however, improves only with the twig's own list: a foreign list contradicts the sketch the trunk has started, while the twig's list agrees with it. On PixelDiT the twig's list is even better than the ground-truth list (KID 3.64 vs.\ 4.05): it names what the trunk is already drawing, so it contradicts the sketch less. The bottleneck is no longer the twig.
 
 \paragraph{With partial conditions.} With depth as the only input, \sprout{} on Sana raises caption match by $+0.36$\sig\ and lowers KID from 5.05 to 3.91, while a shuffled list lowers caption match by $0.72$\sig. When a caption is already supplied, however, the loop does not help, even with the oracle list: the prompt already holds a better description. PixelDiT shows the same on 200 captioned images: KID is unchanged (0.30 caption only vs.\ 0.28 with the twig list), while the unrecognisable area rises from 0.127 to 0.159 with the twig list and to 0.150 even with the true list.
@@ -384,6 +405,8 @@ Experiments in this work were run and tracked with OpenResearch~\citep{openresea
 \bibitem[Tang et~al.(2023)]{dift} Luming Tang, Menglin Jia, Qianqian Wang, Cheng Perng Phoo, and Bharath Hariharan. 2023. Emergent Correspondence from Image Diffusion. In \emph{NeurIPS}. arXiv:2306.03881.
 \bibitem[Luo et~al.(2023)]{hyperfeatures} Grace Luo, Lisa Dunlap, Dong Huk Park, Aleksander Holynski, and Trevor Darrell. 2023. Diffusion Hyperfeatures: Searching Through Time and Space for Semantic Correspondence. In \emph{NeurIPS}. arXiv:2305.14334.
 \bibitem[Seeking Physics(2026)]{seekphysics} Seeking Physics in Diffusion Noise. 2026. arXiv:2603.14294.
+\bibitem[Hong(2024)]{seg} Susung Hong. 2024. Smoothed Energy Guidance: Guiding Diffusion Models with Reduced Energy Curvature of Attention. In \emph{NeurIPS}. arXiv:2408.00760.
+
 \bibitem[Ahn et~al.(2024)]{pag} Donghoon Ahn et~al. 2024. Self-Rectifying Diffusion Sampling with Perturbed-Attention Guidance. In \emph{ECCV}. arXiv:2403.17377.
 \bibitem[Stochastic Self-Guidance(2025)]{ssg} Stochastic Self-Guidance for Training-Free Enhancement of Diffusion Models. 2025. arXiv:2508.12880.
 \bibitem[Chen et~al.(2023)]{analogbits} Ting Chen, Ruixiang Zhang, and Geoffrey Hinton. 2023. Analog Bits: Generating Discrete Data using Diffusion Models with Self-Conditioning. In \emph{ICLR}. arXiv:2208.04202.

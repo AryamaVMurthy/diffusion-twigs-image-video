@@ -10,7 +10,7 @@ In both settings a small **twig** network reads the model's own denoising state 
 **📄 Full interactive report: <https://aryamavmurthy.github.io/diffusion-twigs-image-video/report/>**
 It has every table, the controls, the theory and an image viewer. Source: [`docs/report/`](docs/report/).
 
-**🤗 Trained weights: <https://huggingface.co/Aryama/diffusion-twigs-image-video>**
+**🤗 Trained weights: <https://huggingface.co/Aryama/diffusion-twigs-image-video> (Sana, Wan) · <https://huggingface.co/Anivarth/diffusion-twigs-pixeldit> (PixelDiT)**
 LoRA adapters and twig heads, safetensors, 214 MB in total. See [Pretrained weights](#pretrained-weights).
 
 ![Video twig restart, random test pairs](docs/results/r5/sheet_video_vtx.jpg)
@@ -111,15 +111,20 @@ modal_app.py       Modal entry points used for Stage 1 and early Stage 2
 
 ## Pretrained weights
 
-The trained weights are on the Hugging Face Hub at [`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video). The base models (Sana-0.6B, Wan 2.1 VACE-1.3B) stay frozen and download from their own repos. The release contains only what we trained:
+All trained weights are public on the Hugging Face Hub, in two repos:
+[`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video) (Sana and Wan models) and
+[`Anivarth/diffusion-twigs-pixeldit`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit) (PixelDiT models).
+The base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B) stay frozen and download from their own repos; the release contains only what we trained.
 
-| Hub file | Rebuilt as | Used for |
-|---|---|---|
-| `image/H6_sana_lora.safetensors` | `RUNS/train/main_H6/ckpt_6000.pt` | H6 conditional image model |
-| `image/TB_sana_lora_twigs.safetensors` | `RUNS/train/R5_TB/ckpt_6000.pt` | trunk of the image twig loop |
-| `image/presence_twig.safetensors` | `RUNS/train/R5_presence_TB_long/presence_15000.pt` | twig self-prompting |
-| `video/W1_wan_vace_lora.safetensors` | `RUNS/wan/W1/ckpt_3000.pt` | W1 next-frame editor |
-| `video/VT_silhouette_twig.safetensors` | `RUNS/wan/VT_twig/twig_1000.pt` | video twig restart |
+| Model | Hugging Face link | Rebuilt as | Used for |
+|---|---|---|---|
+| Sana conditional model (seg/depth/box + object-list prompt) | [`image/H6_sana_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/H6_sana_lora.safetensors) | `RUNS/train/main_H6/ckpt_6000.pt` | conditional generation |
+| Sana LoRA + twigs (trunk of the twig loop) | [`image/TB_sana_lora_twigs.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/TB_sana_lora_twigs.safetensors) | `RUNS/train/R5_TB/ckpt_6000.pt` | SPROUT on Sana |
+| Sana presence twig (15k steps) | [`image/presence_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/presence_twig.safetensors) | `RUNS/train/R5_presence_TB_long/presence_15000.pt` | SPROUT on Sana |
+| PixelDiT LoRA (rank 8, 8k steps) | [`pixeldit_lora.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_lora.safetensors) | `PixelDiTTB` in `scripts/ada/tb_eval.py` | SPROUT on PixelDiT |
+| PixelDiT twigs: segmentation, depth, presence | [`pixeldit_twigs.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_twigs.safetensors) | `PixelDiTTB` in `scripts/ada/tb_eval.py` | SPROUT on PixelDiT |
+| Wan W1 next-frame editor (LoRA) | [`video/W1_wan_vace_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/W1_wan_vace_lora.safetensors) | `RUNS/wan/W1/ckpt_3000.pt` | video editing baseline |
+| Wan silhouette twig | [`video/VT_silhouette_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/VT_silhouette_twig.safetensors) | `RUNS/wan/VT_twig/twig_1000.pt` | SPROUT-R (twig restart) |
 
 ```bash
 python scripts/checkpoints.py fetch RUNS    # downloads and rebuilds the .pt layout above; then use --runs RUNS

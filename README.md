@@ -117,6 +117,7 @@ All weights are public. Base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B
 │   └── analyze_*.py, gated_policy.py, ...   analysis scripts
 ├── tests/                          unit tests for the image + video library
 ├── theory/                         theory notes and toy-model figures
+├── report/                         project report
 ├── presentation/                   slides (LaTeX, PDF, figures)
 ├── assets/                         diagrams used in the READMEs
 ├── extras/lora_twigs/              Twigs for LoRA weight generation

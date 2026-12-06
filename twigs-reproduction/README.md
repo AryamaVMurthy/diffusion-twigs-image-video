@@ -47,6 +47,12 @@ not demonstrate that Twigs beats JODO; the JODO column is the paper's own number
 D=5 order 1 is the usable operating point: validity unchanged, property error 3.3% worse. D=8 is
 faster but loses 7.7 points of validity.
 
+Raw per-configuration data for all 20 runs (16 screening at 256 samples, 4 confirmation at 1024) is
+in [`reports/caching-sweep/configs.csv`](reports/caching-sweep/configs.csv), and the neutrality
+measurement in [`reports/caching-sweep/exactness.json`](reports/caching-sweep/exactness.json).
+Caching is training-free, so it produces no weights of its own: it accelerates the same
+`Anivarth/Diffusion_twigs` checkpoint listed above.
+
 Two supporting findings:
 
 - **The hook is numerically neutral.** With the cache at interval 1 (never extrapolating), sampling

@@ -109,11 +109,17 @@ docs/
 modal_app.py       Modal entry points used for Stage 1 and early Stage 2
 ```
 
+A separate [`twigs-reproduction/`](twigs-reproduction/) directory holds the molecular-graph side of
+the project: a QM9 reproduction of the original Diffusion Twigs paper warm-started from JODO, a
+training-free 2.17x inference speedup via predictive feature caching, and LoRA weight-programming
+pilots. It has its own README with results and weight links.
+
 ## Pretrained weights
 
-All trained weights are public on the Hugging Face Hub, in two repos:
-[`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video) (Sana and Wan models) and
-[`Anivarth/diffusion-twigs-pixeldit`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit) (PixelDiT models).
+All trained weights are public on the Hugging Face Hub, in three repos:
+[`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video) (Sana and Wan models),
+[`Anivarth/diffusion-twigs-pixeldit`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit) (PixelDiT models) and
+[`Anivarth/Diffusion_twigs`](https://huggingface.co/Anivarth/Diffusion_twigs) (the QM9 molecular model).
 The base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B) stay frozen and download from their own repos; the release contains only what we trained.
 
 | Model | Hugging Face link | Rebuilt as | Used for |
@@ -125,6 +131,7 @@ The base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B) stay frozen and do
 | PixelDiT twigs: segmentation, depth, presence | [`pixeldit_twigs.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_twigs.safetensors) | `PixelDiTTB` in `scripts/ada/tb_eval.py` | SPROUT on PixelDiT |
 | Wan W1 next-frame editor (LoRA) | [`video/W1_wan_vace_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/W1_wan_vace_lora.safetensors) | `RUNS/wan/W1/ckpt_3000.pt` | video editing baseline |
 | Wan silhouette twig | [`video/VT_silhouette_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/VT_silhouette_twig.safetensors) | `RUNS/wan/VT_twig/twig_1000.pt` | SPROUT-R (twig restart) |
+| QM9 molecular Twigs (α, μ), warm-started from JODO | [`Anivarth/Diffusion_twigs`](https://huggingface.co/Anivarth/Diffusion_twigs) | `last.pt` (model + EMA + optimizer state) | molecular reproduction, see [`twigs-reproduction/`](twigs-reproduction/) |
 
 ```bash
 python scripts/checkpoints.py fetch RUNS    # downloads and rebuilds the .pt layout above; then use --runs RUNS

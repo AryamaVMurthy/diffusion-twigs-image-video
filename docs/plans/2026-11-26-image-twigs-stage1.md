@@ -1,6 +1,5 @@
 # Image Twigs Stage 1: End-to-End Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (or subagent-driven-development) to implement this plan task-by-task. Every task has a gate; do not start the next phase until the gate passes.
 
 > **Status (2026-11-26): executed end to end. Results: [../RESULTS.md](../RESULTS.md).**
 

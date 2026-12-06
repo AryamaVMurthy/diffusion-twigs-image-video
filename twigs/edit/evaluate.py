@@ -169,6 +169,19 @@ def _wan_variant(vname, spec, st, pairs, srcs, sm, tm, subsets, out_dir, add, de
             neg = ed.control(stay_context(video, srcs[keep], src_m, R), mask) if mv else None
             hook = twig_hook(ed, twig, spec, srcs[keep], src_m, tgt_m, b, pres, R, device, twig_log, keep,
                              text=text) if twig is not None else None
+            K = int(spec.get("twig_seeds", 1)) if hook is not None else 1
+            if K > 1:
+                lat = _seed_search(ed, hook, spec, ctrl, text, null, noise, keep, pairs, cfg, neg, mv, K, device)
+                img = paste_back(ed.decode_last(lat), srcs[keep], R.cpu())
+                d = os.path.join(out_dir, "gen", vname, f"s{subset}")
+                os.makedirs(d, exist_ok=True)
+                for i, im in zip(keep, img):
+                    Image.fromarray(im.permute(1, 2, 0).numpy()).save(f"{d}/{key_of(pairs[i])}.png")
+                add(vname, subset, keep, img)
+                hook.captured = None
+                del hook, lat
+                torch.cuda.empty_cache()
+                continue
             try:
                 lat = ed.sample(ctrl, text, null, noise, n_steps=spec.get("steps", 25), cfg=cfg,
                                 ctrl_scale=spec.get("ctrl_scale", 1.0), src_cfg=spec.get("src_cfg"), ctrl_neg=neg, move_cfg=mv,
@@ -206,6 +219,52 @@ def _wan_variant(vname, spec, st, pairs, srcs, sm, tm, subsets, out_dir, add, de
                 f.write(_json.dumps(r) + "\n")
     del ed
     torch.cuda.empty_cache()
+
+
+@torch.no_grad()
+def _seed_search(ed, hook, spec, ctrl, text, null, noise, keep, pairs, cfg, neg, mv, K, device):
+    """SPROUT-R seed search: the silhouette twig reads one pass-1 step for K seeds (seed 0 = the default noise).
+    twig_pick: 'first' (seed 0), 'score' (most confident twig read), 'random' (control: seed chosen by a fixed hash).
+    twig_consensus: restart with the mean twig probability over the K reads instead of the picked seed's read."""
+    steps = spec.get("steps", 25)
+    noises, probs = [noise], []
+    for k in range(1, K):
+        noises.append(torch.stack([torch.randn(16, 2, 64, 64, generator=gen(hash64(key_of(pairs[i]), f"wan_k{k}")))
+                                   for i in keep]))
+    hook.probe = True
+    for nz in noises:
+        hook.last_prob = None
+        try:
+            ed.sample(ctrl, text, null, nz, n_steps=steps, cfg=cfg, ctrl_scale=spec.get("ctrl_scale", 1.0),
+                      src_cfg=spec.get("src_cfg"), ctrl_neg=neg, move_cfg=mv, on_step=hook, twig_w=0.0)
+        except StopPass1:
+            pass
+        if hook.last_prob is None:
+            raise RuntimeError("seed search: twig read did not happen")
+        probs.append(hook.last_prob)
+    hook.probe = False
+    P = torch.stack(probs)                                   # (K, B, 1, 64, 64)
+    region = ((P > 0.1).any(0) | (hook.src64 > 0.5)).float()  # pixels where the twig or the source puts the object
+    conf = ((2 * P - 1).abs() * region).flatten(2).sum(2) / region.flatten(1).sum(1).clamp_min(1)   # (K, B)
+    pick_mode = spec.get("twig_pick", "first")
+    B = len(keep)
+    if pick_mode == "score":
+        pick = conf.argmax(0)
+    elif pick_mode == "random":
+        pick = torch.tensor([hash64(key_of(pairs[i]), "pick") % K for i in keep], device=P.device)
+    else:
+        pick = torch.zeros(B, dtype=torch.long, device=P.device)
+    rows = torch.arange(B, device=P.device)
+    prob = P.mean(0) if spec.get("twig_consensus") else P[pick, rows]
+    hook.captured = None
+    try:
+        new = hook.build(prob)
+    except StopPass1:                 # restart + early-exit specs raise after capturing the twig context
+        new = hook.captured
+    nz = torch.stack([noises[int(pick[b])][b] for b in range(B)])
+    ctx = new if new is not None else ctrl
+    return ed.sample(ctx, text, null, nz, n_steps=steps, cfg=cfg, ctrl_scale=spec.get("ctrl_scale", 1.0),
+                     src_cfg=spec.get("src_cfg"), ctrl_neg=neg, move_cfg=mv, on_step=None)
 
 
 def run_edit_eval(ckpts, test_dir, out_dir, splits, subsets=(1, 2, 4, 8, 9, 15), cfg_scale=2.0, n_pairs=None,
@@ -254,6 +313,8 @@ def run_edit_eval(ckpts, test_dir, out_dir, splits, subsets=(1, 2, 4, 8, 9, 15),
     for vname, spec in ckpts.items():
         if isinstance(spec, dict) and spec.get("kind") == "wan":   # R4: Wan 2.1 VACE editor (zero-shot or LoRA)
             _wan_variant(vname, spec, st, pairs, srcs, sm, tm, subsets, out_dir, add, device, test_dir)
+            pd.DataFrame(recs).to_csv(os.path.join(out_dir, "edit_scores_partial.csv"), index=False)
+            print(f"[edit-eval] partial scores saved after {vname}", flush=True)
             continue
         path, blend = (spec, "none") if isinstance(spec, str) else (spec["path"], spec.get("blend", "none"))
         src_cfg = None if isinstance(spec, str) else spec.get("src_cfg")
@@ -347,11 +408,20 @@ def twig_hook(ed, twig, spec, src_u8, src_m, tgt_m, b, pres, R, device, log, kee
         if i not in steps or not bool(elig.any()):
             return None
         x0h = x - tt.view(-1, 1, 1, 1, 1) * vc
+        prob = None
+        if mode != "oracle":
+            ptxt = pool_text(text) if getattr(twig, "txt_dim", 0) else None
+            prob = torch.sigmoid(twig(twig_inputs(x0h, R, src_m.to(device), hint, tt), ptxt))
+        if getattr(hook, "probe", False):   # seed search: only record the read, do not build or continue
+            hook.last_prob = prob
+            raise StopPass1()
+        return hook.build(prob, i, tt)
+
+    @torch.no_grad()
+    def build(prob, i=None, tt=None):
         if mode == "oracle":
             pred = tgt64
         else:
-            ptxt = pool_text(text) if getattr(twig, "txt_dim", 0) else None
-            prob = torch.sigmoid(twig(twig_inputs(x0h, R, src_m.to(device), hint, tt), ptxt))
             pred = (prob > 0.5).float()
             if mode == "shift":
                 pred = torch.roll(pred, shifts=(8, 8), dims=(2, 3))
@@ -361,7 +431,7 @@ def twig_hook(ed, twig, spec, src_u8, src_m, tgt_m, b, pres, R, device, log, kee
         if lam and mode != "oracle":   # extrapolated read: push away from the null-edit prediction (source mask), CFG-style
             pred = ((prob + lam * (prob - src64)) > 0.5).float()
         for k in range(len(keep)):
-            log.append(dict(row=int(keep[k]), step=i, t=float(tt[k]), iou=float(_iou(pred, tgt64)[k]), elig=bool(elig[k]),
+            log.append(dict(row=int(keep[k]), step=i, t=float(tt[k]) if tt is not None else -1.0, iou=float(_iou(pred, tgt64)[k]), elig=bool(elig[k]),
                             stay_iou=float(s_iou[k]), iou_raw=float(raw_iou[k]), stay_iou_read=float(_iou(pred, src64)[k])))
         m512, b2, p2, use = feedback_conditions(pred, R, b, pres)
         use = use & elig
@@ -381,4 +451,6 @@ def twig_hook(ed, twig, spec, src_u8, src_m, tgt_m, b, pres, R, device, log, kee
             return None
         return new
     hook.captured = None
+    hook.build = build
+    hook.src64 = src64
     return hook

@@ -20,9 +20,12 @@ class EditStore:
         self.t = {k: torch.cat([m[k] for m in maps]) for k in maps[0]}
         self.meta = {"pairs": [x for p in paths for x in json.load(open(os.path.join(p, "meta.json")))["pairs"]]}
         text_path = text_path or os.path.join(os.path.dirname(paths[0].rstrip("/")), "text.safetensors")
-        txt = load_file(text_path)
-        self.text_packed, self.text_offsets = txt["text_packed"], txt["text_offsets"]
-        self.null = txt["null"]
+        if os.path.exists(text_path):       # Sana text embeddings; the Wan editor uses its own umT5 bank instead
+            txt = load_file(text_path)
+            self.text_packed, self.text_offsets = txt["text_packed"], txt["text_offsets"]
+            self.null = txt["null"]
+        else:
+            self.text_packed = self.text_offsets = self.null = None
         self.text_idx = torch.tensor([p["text_idx"] for p in self.meta["pairs"]])
         self.N = self.t["src_latent"].shape[0]
         if torch.cuda.is_available() and device == "cpu":

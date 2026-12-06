@@ -1,0 +1,842 @@
+\documentclass[10pt,aspectratio=169]{beamer}
+\usetheme[progressbar=frametitle,numbering=fraction,sectionpage=progressbar]{metropolis}
+\usepackage{amsmath,amssymb,booktabs,graphicx,tikz,xcolor,multirow,pifont}
+\usetikzlibrary{arrows.meta,positioning,shapes,calc,fit,backgrounds,decorations.pathreplacing}
+
+\definecolor{trunk}{HTML}{2B6CB0}
+\definecolor{twig}{HTML}{2F855A}
+\definecolor{loopc}{HTML}{DD6B20}
+\definecolor{grey}{HTML}{4A5568}
+\definecolor{lgrey}{HTML}{A0AEC0}
+\definecolor{bad}{HTML}{C53030}
+\setbeamercolor{alerted text}{fg=loopc}
+\metroset{block=fill}
+\setbeamercolor{block title}{bg=loopc!20,fg=black}
+\setbeamercolor{block body}{bg=loopc!7}
+
+\tikzset{
+  box/.style={draw,rounded corners=3pt,align=center,inner sep=5pt,font=\small},
+  trunkb/.style={box,draw=trunk,very thick,fill=trunk!8},
+  twigb/.style={box,draw=twig,thick,fill=twig!10},
+  plain/.style={box,draw=lgrey,fill=white},
+  fb/.style={-{Stealth},very thick,draw=loopc},
+  ar/.style={-{Stealth},thick,draw=lgrey},
+}
+\newcommand{\tr}[1]{\textcolor{trunk}{#1}}
+\newcommand{\tw}[1]{\textcolor{twig}{#1}}
+\newcommand{\lo}[1]{\textcolor{loopc}{#1}}
+\newcommand{\key}[2]{\textbf{#1}\,{\color{grey}— #2}}
+\newcommand{\snote}[1]{{\small\color{grey}#1}}
+\newcommand{\yes}{\textcolor{twig}{\ding{51}}}
+\newcommand{\no}{\textcolor{bad}{\ding{55}}}
+
+\title{Diffusion Twigs: from molecules to images \& video}
+\subtitle{Reproduction, faster sampling, and SPROUT}
+\author{Anivarth Varma \and Aryama V Murthy}
+\date{}
+
+\begin{document}
+\maketitle
+
+%=====================================================================
+\section{Diffusion Twigs, the original idea}
+
+\begin{frame}{Diffusion Twigs = one trunk model + small property stems}
+\centering
+\begin{tikzpicture}
+\node[plain] (n) at (0,0) {noise};
+\node[trunkb,minimum width=4.2cm,minimum height=1.1cm] (t) at (4.2,0) {\textbf{trunk}\\\footnotesize generates the structure $y_s$\\[-1pt]\footnotesize (a molecule: atoms, bonds, 3D positions)};
+\node[plain] (m) at (8.6,0) {molecule};
+\node[twigb] (s1) at (4.2,1.8) {\textbf{stem 1}: property $y_1$\\\footnotesize e.g.\ polarizability $\alpha$};
+\node[twigb] (s2) at (4.2,-1.8) {\textbf{stem 2}: property $y_2$\\\footnotesize e.g.\ dipole moment $\mu$};
+\draw[ar] (n)--(t); \draw[ar] (t)--(m);
+\draw[ar] ([xshift=-1.0cm]t.north)--([xshift=-1.0cm]s1.south) node[midway,left,font=\scriptsize,text=grey]{reads structure};
+\draw[fb] ([xshift=1.0cm]s1.south)--([xshift=1.0cm]t.north) node[midway,right,font=\scriptsize,text=loopc]{property estimate fed back};
+\draw[ar] ([xshift=-1.0cm]t.south)--([xshift=-1.0cm]s2.north) node[midway,left,font=\scriptsize,text=grey]{reads structure};
+\draw[fb] ([xshift=1.0cm]s2.north)--([xshift=1.0cm]t.south) node[midway,right,font=\scriptsize,text=loopc]{property estimate fed back};
+\end{tikzpicture}
+
+\vspace{4pt}
+\begin{itemize}\small
+\item The \tr{trunk} denoises the object; each \tw{stem} denoises one \emph{property} of it, in parallel.
+\item \lo{Loop guidance}: at every step the stems' estimate goes back into the trunk, steering it towards the target property.
+\end{itemize}
+\snote{\footnotesize Mercatali et al., \emph{Diffusion Twigs with Loop Guidance}, NeurIPS 2024}
+\end{frame}
+
+\begin{frame}{The maths in four lines}
+\small
+\textbf{1. Trunk and stems are noised together}
+\[
+d\tr{y_s} = f_s(\tr{y_{s,t}},t)\,dt + g_s(t)\,dw
+\qquad
+d\tw{y_i} = f_p(\tw{y_{i,t}},\tr{y_{s,t}},t)\,dt + g_p(t)\,dw
+\]
+\textbf{2. Properties depend only on the structure}
+\[
+p_t(\tr{y_s},\tw{y_1},\dots,\tw{y_k}) = p_t(\tr{y_s})\textstyle\prod_{i=1}^k p_t(\tw{y_i}\mid \tr{y_s})
+\]
+\textbf{3. So the score splits into one trunk term + one term per stem}
+\[
+\nabla \log p_t(\tr{y_s},\{\tw{y_i}\}) \;\approx\; \underbrace{\tr{s_\theta(y_{s,t})}}_{\text{trunk network}} + \sum_i \underbrace{\tw{s_{\phi_i}(y_{s,t},y_{i,t})}}_{\text{stem networks}}
+\]
+\textbf{4. One score-matching loss trains everything}
+\[
+\min_{\theta,\phi}\;\mathbb{E}_t\,\lambda(t)\,\Big\|\tr{s_\theta}+\textstyle\sum_i \tw{s_{\phi_i}} - \nabla\log p_t(y_t\mid y_0)\Big\|^2
+\]
+\snote{\footnotesize\textbf{score} $\nabla\log p$: direction that makes a noisy sample more likely \quad $k$: number of stems \quad $\theta,\phi$: trunk / stem weights\\ $f$: drift \quad $g$: noise scale \quad $w$: random noise \quad $y_0$: clean data \quad $\lambda(t)$: per-step weight}
+\end{frame}
+
+%=====================================================================
+\section{Reproduction on molecules (QM9)}
+
+\begin{frame}{What we ran}
+\begin{columns}[T]
+\column{0.47\textwidth}\small
+\textbf{Task:} generate molecules that hit \emph{two target properties} at once.
+\begin{itemize}
+\item \key{QM9}{134k small organic molecules}
+\item \key{$\alpha$, $\mu$}{polarizability, dipole moment}
+\item \key{MAE}{average gap between the property we asked for and the property we got. Lower is better.}
+\item \key{JODO}{earlier molecule diffusion model; same trunk, no stems}
+\end{itemize}
+\column{0.5\textwidth}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+& Paper & \textbf{Ours} \\
+\midrule
+Start & from scratch & JODO weights\\
+Training & long schedule & 15 h, 4 GPUs\\
+Updates & -- & 117k\\
+Sampling steps & 1000 & 1000\\
+Eval molecules & 10,000 & 256\\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\snote{Our run is a short warm start, not a full retrain.}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Reproduction results}
+\centering
+\begin{tabular}{@{}lccc@{}}
+\toprule
+QM9, two target properties & MAE $\alpha\downarrow$ & MAE $\mu\downarrow$ & valid molecules \\
+\midrule
+JODO (paper)          & 1.52 & 0.717 & not reported \\
+Twigs (paper)         & \textbf{1.46} & 0.712 & not reported \\
+\midrule
+\textbf{Twigs (ours)} & 1.58 & \textbf{0.683} & 96.5\% \\
+\bottomrule
+\end{tabular}
+
+\vspace{10pt}
+\begin{itemize}
+\item $\mu$: \textbf{better} than the paper. $\alpha$: \textbf{8\% worse}. After only 15 GPU-hours.
+\item Ours on 256 molecules, the paper on 10,000: close, not an exact match.
+\item We fixed two bugs in the released code (the property loss mixed up examples in a batch).
+\item \key{valid}{share of generated molecules that are chemically valid in 3D}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Our improvement: predictive feature caching}
+\centering
+\begin{tikzpicture}
+\node[plain] (in) {$y_t$};
+\node[trunkb,right=0.6cm of in,minimum width=3.6cm,minimum height=0.95cm] (blk) {trunk network\\\footnotesize the expensive part};
+\node[twigb,right=1.6cm of blk] (st) {stem heads\\\footnotesize cheap};
+\node[plain,right=0.6cm of st] (out) {$y_{t-1}$};
+\draw[ar] (in)--(blk); \draw[ar] (blk)--node[above,font=\scriptsize,text=grey]{features $F$}(st); \draw[ar] (st)--(out);
+\end{tikzpicture}
+
+\vspace{10pt}
+\begin{tikzpicture}[x=0.62cm]
+\node[font=\small,anchor=east] at (-0.5,0.6) {\tr{trunk}};
+\node[font=\small,anchor=east] at (-0.5,-0.2) {\tw{stems}};
+\foreach \i in {0,...,15}{
+  \pgfmathtruncatemacro{\full}{mod(\i,5)==0 ? 1 : 0}
+  \ifnum\full=1 \node[draw=trunk,fill=trunk!60,minimum size=0.42cm,inner sep=0] at (\i,0.6) {};
+  \else \node[draw=loopc,dashed,fill=loopc!10,minimum size=0.42cm,inner sep=0] at (\i,0.6) {};
+  \fi
+  \node[draw=twig,fill=twig!50,minimum size=0.42cm,inner sep=0] at (\i,-0.2) {};
+}
+\draw[decorate,decoration={brace,amplitude=4pt},grey] (0,0.95)--(5,0.95) node[midway,above=4pt,font=\scriptsize]{$D=5$ steps};
+\node[font=\scriptsize,anchor=west] at (16,0.6) {\textcolor{trunk}{$\blacksquare$} computed \quad \textcolor{loopc}{$\square$} forecast};
+\node[font=\scriptsize,anchor=west] at (16,-0.2) {computed every step};
+\end{tikzpicture}
+
+\vspace{6pt}
+\small Run the trunk every $D$ steps and \emph{forecast} its features in between. The stems still run every step, so loop guidance always gets a fresh estimate. No retraining.
+\end{frame}
+
+\begin{frame}{Caching: how the forecast works}
+\begin{columns}[c]
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[x=0.5cm,y=0.85cm]
+\draw[-{Stealth},lgrey] (0,0)--(8.5,0) node[below,font=\scriptsize,text=grey]{step};
+\draw[-{Stealth},lgrey] (0,0)--(0,2.4) node[left,font=\scriptsize,text=grey]{$F$};
+\draw[trunk,thick] plot[smooth] coordinates {(0,0.6) (2,0.95) (4,1.35) (6,1.7) (8,1.95)};
+\fill[trunk] (0,0.6) circle (2.2pt) node[below,font=\scriptsize]{$F_{t-D}$};
+\fill[trunk] (4,1.35) circle (2.2pt) node[below right,font=\scriptsize]{$F_t$};
+\draw[loopc,thick,dashed] (4,1.35)--(8,2.1);
+\fill[loopc] (6,1.725) circle (2pt);
+\node[font=\scriptsize,text=loopc,above] at (6.4,1.8) {forecast};
+\end{tikzpicture}
+\column{0.56\textwidth}\small
+\textbf{Order 1}: a straight line through the last two points
+\[
+\hat F_{t+k} = F_t + \tfrac{k}{D}\,(F_t - F_{t-D})
+\]
+\textbf{Order $m$} (ours, Newton form; $k$: steps ahead)
+\[
+\hat F_{t+k} = \sum_{i=0}^{m} \tbinom{k/D + i - 1}{i}\,\nabla^i F_t,\quad \nabla F_t = F_t - F_{t-D}
+\]
+\end{columns}
+
+\centering\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Forecast rule ($D{=}4$, order 2, 64 molecules) & MAE $\alpha\downarrow$ & MAE $\mu\downarrow$\\
+\midrule
+Taylor form, as published (Sommer et al.\ 2025) & 2.04 & 0.894\\
+Taylor form, sign corrected & 1.81 & 0.783\\
+\textbf{Newton form (ours)} & \textbf{1.65} & \textbf{0.670}\\
+\bottomrule
+\end{tabular}
+
+\snote{\footnotesize Compared at order 2, where the rules differ (at order 1 they are identical). 64-molecule calibration run.}
+\end{frame}
+
+\begin{frame}{Caching: $2.2\times$ faster, property error up 3--5\%}
+\centering
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+1024 molecules, 1000 steps & time (s) & speed-up & MAE $\alpha$ & MAE $\mu$ & valid \\
+\midrule
+no cache        & 2783 & 1.00$\times$ & 1.61 & 0.679 & 96.6\% \\
+$D{=}4$, order 1 & 1682 & 1.65$\times$ & 1.65 & 0.699 & 96.8\% \\
+\textbf{$D{=}5$, order 1} & \textbf{1281} & \textbf{2.17$\times$} & 1.66 & 0.711 & \textbf{96.5\%} \\
+$D{=}8$, order 2 & 1081 & 2.58$\times$ & 1.69 & 0.705 & \textcolor{bad}{88.9\%} \\
+\bottomrule
+\end{tabular}
+
+\vspace{10pt}
+\begin{itemize}
+\item \textbf{$D{=}5$}: only 20\% of trunk evaluations, validity unchanged, MAE $+3\%$ ($\alpha$) and $+5\%$ ($\mu$).
+\item Pushing further ($D{=}8$) breaks molecules: validity drops 8 points.
+\item Likely reason: the trunk's features change smoothly over 5 steps, so a straight line is enough.
+\end{itemize}
+\snote{Bold = chosen setting. 1024 molecules here (256 on the reproduction slide), so the no-cache MAE differs slightly.}
+\end{frame}
+
+%=====================================================================
+\section{Twigs on images}
+
+\begin{frame}{From molecules to images}
+\textbf{Idea:} use a large pretrained image generator as the trunk and grow small twigs that read its internals.
+
+\vspace{6pt}
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+& \textbf{Original Twigs} & \textbf{Images (ours)}\\
+\midrule
+Trunk & small network, trained & large pretrained generator, kept \emph{frozen}\\
+Twigs predict & a few numbers (properties) & object maps and object lists\\
+Twigs read & their own noisy property & the trunk's internal features $h_t$\\
+Noise process & score SDE & flow matching (straight noise-to-image path)\\
+Feedback & into the network & \lo{? (next slides)}\\
+\bottomrule
+\end{tabular}
+
+\vspace{8pt}
+\raggedright\small Two very different generators: \key{Sana-0.6B}{works on a compressed version of the image} \quad \key{PixelDiT-1.3B}{works on raw pixels}
+\end{frame}
+
+\begin{frame}{The two trunks: Sana and PixelDiT}
+\centering
+\begin{tikzpicture}[
+  st/.style={box,font=\scriptsize,minimum width=3.9cm,inner sep=3pt},
+  y=0.78cm]
+% Sana column
+\node[font=\small\bfseries,text=trunk] at (0,0.75) {Sana-0.6B};
+\node[st,draw=lgrey] (s1) at (0,0) {image, $512\times512$ pixels};
+\node[st,draw=grey,fill=lgrey!20] (s2) at (0,-1) {autoencoder: $32\times$ smaller};
+\node[st,draw=lgrey] (s3) at (0,-2) {$16\times16$ latent tokens};
+\node[st,draw=trunk,very thick,fill=trunk!8] (s4) at (0,-3.15) {28 transformer blocks\\linear attention + cross-attention to text};
+\node[st,draw=grey,fill=lgrey!20] (s5) at (0,-4.3) {decoder $\to$ image};
+\foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5}\draw[ar] (\a)--(\b);
+\node[twigb,font=\scriptsize] (stw) at (-3.2,-3.15) {twigs};
+\draw[ar] (s4)--(stw);
+% PixelDiT column
+\node[font=\small\bfseries,text=trunk] at (6.4,0.75) {PixelDiT-1.3B};
+\node[st,draw=lgrey] (p1) at (6.4,0) {image, $512\times512$ pixels};
+\node[st,draw=grey,fill=lgrey!20] (p2) at (6.4,-1) {cut into $16$\,px patches (no autoencoder)};
+\node[st,draw=lgrey] (p3) at (6.4,-2) {$32\times32$ patch tokens};
+\node[st,draw=trunk,very thick,fill=trunk!8] (p4) at (6.4,-3.15) {patch-level blocks\\joint attention over image + text};
+\node[st,draw=trunk,very thick,fill=trunk!8] (p5) at (6.4,-4.3) {pixel-level blocks: fine detail};
+\foreach \a/\b in {p1/p2,p2/p3,p3/p4,p4/p5}\draw[ar] (\a)--(\b);
+\node[twigb,font=\scriptsize] (ptw) at (9.6,-3.15) {twigs};
+\draw[ar] (p4)--(ptw);
+% shared text encoder
+\node[box,draw=loopc,fill=loopc!8,font=\scriptsize] (te) at (3.2,-1.5) {prompt\\$\downarrow$\\Gemma-2\\text encoder};
+\draw[fb] (te.south) |- (s4.east);
+\draw[fb] (te.south) |- (p4.west);
+\end{tikzpicture}
+
+\vspace{2pt}
+\snote{\footnotesize Both are diffusion transformers trained with flow matching, with different compression, tokens and attention, yet SPROUT works on both. Twigs read the last (patch-level) block.}
+\end{frame}
+
+\begin{frame}{Architecture: twigs grown on a frozen generator}
+\centering
+\begin{tikzpicture}
+\node[plain] (x) {noisy image $x_t$};
+\node[trunkb,right=0.7cm of x,minimum width=3.4cm,minimum height=1.2cm] (t) {\textbf{frozen trunk}\\\footnotesize Sana / PixelDiT};
+\node[plain,right=0.7cm of t] (v) {denoising\\direction $v$};
+\node[box,draw=lgrey,dashed,below=0.5cm of t] (h) {internal features $h_t$\\\footnotesize read-only copy: $\mathrm{sg}(h_t)$};
+\node[twigb,below left=0.6cm and -0.2cm of h] (seg) {segmentation\\\footnotesize object class per pixel};
+\node[twigb,below=0.6cm of h] (dep) {depth\\\footnotesize near / far};
+\node[twigb,draw=loopc,below right=0.6cm and -0.2cm of h] (pre) {\textbf{presence}\\\footnotesize which of 133 objects?};
+\draw[ar] (x)--(t); \draw[ar] (t)--(v); \draw[ar] (t)--(h);
+\draw[ar] (h)--(seg); \draw[ar] (h)--(dep); \draw[ar] (h)--(pre);
+\end{tikzpicture}
+
+\vspace{4pt}
+\small
+\key{sg (stop-gradient)}{twig training never changes the trunk} \quad
+\key{133}{object classes in COCO}\\
+\key{LoRA}{a small add-on to the frozen trunk ($<$1\% extra weights) so it can follow object-list prompts}
+\end{frame}
+
+\begin{frame}{The maths, adapted}
+\textbf{Flow matching} replaces the score SDE: a straight line from image $x_0$ to noise $\epsilon$
+\[
+x_t = (1-t)\,x_0 + t\,\epsilon, \qquad \mathcal{L}_{\text{flow}} = \big\|\tr{v_\theta(x_t,t)} - (\epsilon - x_0)\big\|^2
+\]
+\snote{The trunk $\tr{v_\theta}$ learns the direction from image to noise, then walks it backwards ($t$: 1 = noise, 0 = image).}
+
+\vspace{6pt}
+\textbf{Twigs} are heads $\tw{g_\phi}$ on a read-only copy of the trunk features, trained alongside
+\[
+\mathcal{L} = \mathcal{L}_{\text{flow}} + 0.25\,\big(\tw{\mathcal{L}_{\text{seg}}} + \tw{\mathcal{L}_{\text{depth}}} + \tw{\mathcal{L}_{\text{presence}}}\big),
+\qquad \text{twig output} = \tw{g_\phi}(\mathrm{sg}(h_t),\,t)
+\]
+
+\vspace{4pt}
+\textbf{Changed from the original:} stems no longer co-diffuse their own variable; they \emph{predict} from the trunk's features. When we let the twig losses reshape the trunk, realism got \textcolor{bad}{worse}, so the twigs only read.
+\end{frame}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+%=====================================================================
+
+\begin{frame}{How we measure images}
+\snote{200 held-out COCO test images, the same noise for every method, 20 sampling steps; 95\% paired confidence intervals.}
+\vspace{4pt}
+\begin{columns}[T]
+\column{0.5\textwidth}\small
+\textbf{Does the image follow the inputs?}
+\begin{itemize}
+\item \key{mIoU $\uparrow$}{overlap between the requested segmentation and the one detected in the image}
+\item \key{box recall $\uparrow$}{share of requested objects found}
+\item \key{depth error $\downarrow$}{distance from the requested depth map}
+\item \key{CLIP $\uparrow$}{how well the image matches the caption}
+\end{itemize}
+\column{0.5\textwidth}\small
+\textbf{Is the image good?}
+\begin{itemize}
+\item \key{KID $\downarrow$}{distance from real photos (realism)}
+\item \key{Legibility (1--5) $\uparrow$}{an AI judge (Qwen2.5-VL) rates how recognisable the scene is}
+\item \key{CLIP-IQA $\uparrow$}{automatic ``good photo'' score}
+\item \key{Unrecognisable / hallucinated area $\downarrow$}{pixels no object can be found in / objects nobody asked for}
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\section{Direction 1: conditional generation}
+
+\begin{frame}{Direction 1: conditional generation with twigs}
+\centering
+\begin{tikzpicture}
+\node[plain,font=\scriptsize] (c) at (0,1.1) {caption};
+\node[plain,font=\scriptsize] (sg) at (0,-0.15) {segmentation map};
+\node[plain,font=\scriptsize] (dp) at (0,-0.95) {depth map};
+\node[box,draw=loopc,fill=loopc!8,font=\scriptsize] (cl) at (3.6,1.1) {caption + object list\\``\dots. a photo containing: bed, lamp''};
+\node[box,draw=grey,fill=lgrey!20,font=\scriptsize] (enc) at (3.6,-0.55) {maps encoded at 512 px\\+ per-pixel class embeddings};
+\node[trunkb] (t) at (7.0,0.2) {frozen Sana\\\footnotesize + LoRA};
+\node[plain] (img) at (9.4,0.2) {image};
+\node[twigb,font=\scriptsize] (tw) at (7.0,-1.3) {twigs: segmentation, depth};
+\draw[ar] (c)--(cl);
+\draw[fb] (sg.north east) to[out=40,in=-150] node[pos=0.5,below right,font=\scriptsize,text=loopc]{classes} ([xshift=-20pt]cl.south);
+\draw[ar] (sg.east)--([yshift=5pt]enc.west); \draw[ar] (dp.east)--([yshift=-5pt]enc.west);
+\draw[fb] (cl)--(t); \draw[ar] (enc)--(t); \draw[ar] (t)--(img); \draw[ar] (t)--(tw);
+\end{tikzpicture}
+
+\vspace{6pt}
+\small
+\begin{itemize}
+\item Inputs: any combination of caption, segmentation map, depth map (and object boxes): \textbf{15 combinations}.
+\item Goal: the image must \textbf{follow the given layout} and the caption.
+\item Our method: sharp map encoding + the map's objects written into the prompt.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Conditional generation in depth}
+\small
+\textbf{1. Sharper map inputs.} Segmentation and depth are rendered at 512 px and encoded by Sana's own frozen autoencoder (32 detail channels per token); every pixel also gets a learned embedding of its object class.
+\[
+z_{\text{cond}} = \mathrm{AE}(\text{maps}_{512}) + E_{\text{class}}[\text{seg}] \quad\longrightarrow\quad \text{added to the image tokens}
+\]
+
+\textbf{2. The map's objects, written as text.} The classes covering the segmentation map are listed and appended to the caption:
+\[
+c = \text{caption} \;\oplus\; \text{``a photo containing: } c_1, c_2, \dots\text{''}
+\]
+\snote{Cross-attention treats the prompt as an unordered set of keys, so caption and list simply merge.}
+
+\textbf{3. Training and sampling.} Rank-8 LoRA on the frozen trunk, 6k steps on 15k COCO images, random subsets of inputs (10\% none). Sampling with one joint guidance:
+\[
+\tilde v = v(\varnothing) + 3\,\big(v(c,\ \text{maps}) - v(\varnothing)\big)
+\]
+\snote{\textbf{Baseline}: the same frozen Sana + LoRA trained on the same inputs, with maps at 64$\times$64 and no object list.}
+\end{frame}
+
+\begin{frame}{Results: conditional generation vs.\ baseline}
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Sana, 200 test images $\times$ 15 input combinations & baseline & \textbf{ours} & change\\
+\midrule
+layout match (mIoU) $\uparrow$ & 0.352 & \textbf{0.481} & \textbf{+37\%}$^{*}$\\
+object boxes found (recall) $\uparrow$ & 0.289 & \textbf{0.394} & \textbf{+36\%}$^{*}$\\
+depth error (RMSE) $\downarrow$ & 0.103 & \textbf{0.095} & $-0.007^{*}$\\
+hallucinated area $\downarrow$ & 26.6\% & \textbf{20.0\%} & $-6.6$ pts$^{*}$\\
+legibility (1--5) $\uparrow$ & 3.62 & \textbf{3.67} & $+0.05^{*}$\\
+caption match (CLIP) $\uparrow$ & \textbf{25.28} & 24.99 & $-0.29^{*}$\\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\raggedright
+\begin{itemize}\small
+\item Closes 57\% of the gap between the baseline and real photos on layout (real photos: mIoU 0.58).
+\item Images get \emph{more} consistent too: less hallucination, fewer unrecognisable regions, higher legibility.
+\end{itemize}
+\snote{\footnotesize $^{*}$ 95\% confidence interval excludes 0.}
+\end{frame}
+
+\begin{frame}{Conditional generation: what it looks like}
+\centering
+\begin{tikzpicture}
+\node[inner sep=0] (img) {\includegraphics[height=0.63\textheight]{figs/cond_examples.jpg}};
+\foreach \f/\l in {0.122/given input,0.374/baseline,0.626/\lo{ours},0.878/real photo}
+  \node[above,font=\scriptsize,inner sep=2pt] at ($(img.north west)!\f!(img.north east)$) {\l};
+\foreach \f/\l in {0.125/{box:\\teddy bear},0.375/{boxes:\\dog, frisbee},0.625/{depth (+ seg,\\boxes, caption)},0.875/{segmentation:\\car, train, road}}
+  \node[left,font=\scriptsize,align=right,text=grey] at ($(img.north west)!\f!(img.south west)$) {\l};
+\end{tikzpicture}
+
+\snote{\footnotesize Held-out test images. Rows 1, 2, 4: one input only, no caption; row 3: all four inputs (depth map shown). The baseline draws a food bowl, a mangled dog, a building; ours draws what was asked. Row 1: same method without the caption step.}
+\end{frame}
+
+\begin{frame}{Feeding twigs back: only the prompt works}
+\centering
+\begin{tabular}{@{}lc@{}}
+\toprule
+How the twig's prediction goes back into the generator & image improves?\\
+\midrule
+into its internal features (the original Twigs loop) & \no\\
+as a layout input & \no\\
+as a small add-on to the token stream & \no\\
+\midrule
+\lo{\textbf{as an object list in the text prompt}} & \yes\\
+\bottomrule
+\end{tabular}
+
+\vspace{12pt}
+\small Even the \emph{true} layout is ignored when it goes in through the internal features.
+
+\vspace{10pt}
+\alert{A model only listens through a channel it already obeys strongly: its prompt.}
+\end{frame}
+
+\section{Direction 2: SPROUT, generation without conditions}
+
+\begin{frame}{SPROUT: Self-PROmpting thrOUgh Twigs}
+\centering
+\begin{tikzpicture}
+\node[plain] (e) {empty prompt ``\,''};
+\node[trunkb,right=0.6cm of e,minimum height=0.95cm] (t1) {trunk\\\footnotesize steps 1--5};
+\node[trunkb,right=3.6cm of t1,minimum height=0.95cm] (t2) {trunk\\\footnotesize steps 6--20};
+\node[plain,right=0.6cm of t2] (img) {image};
+\node[twigb,below=0.7cm of t1] (p) {presence twig\\\footnotesize reads at steps 6, 10, 14};
+\node[box,draw=loopc,fill=loopc!8] (s) at (p -| t2) {prompt $S$: ``a photo\\containing: dog, sofa''};
+\draw[ar] (e)--(t1); \draw[ar] (t1)--node[above,font=\scriptsize,text=grey]{same image, continues}(t2); \draw[ar] (t2)--(img);
+\draw[ar] (t1)--(p); \draw[fb] (p)--node[above,font=\scriptsize,text=loopc]{names objects}(s); \draw[fb] (s)--(t2);
+\end{tikzpicture}
+
+\vspace{6pt}
+\[
+\tw{p}=\sigma\big(\tw{g_\phi}(h_t)\big)\in[0,1]^{133}
+\;\longrightarrow\;
+S=\{\text{object } c \text{ kept with probability } \tw{p_c}\}
+\;\longrightarrow\;
+v = v_\varnothing + 3\,(v_{S} - v_\varnothing)
+\]
+\snote{$\sigma$: squashes scores to probabilities \quad $\tw{p_c}$: chance object $c$ is present \quad $v_\varnothing$ / $v_S$: trunk prediction without / with prompt $S$ \quad 3: guidance strength}
+
+\vspace{4pt}
+\small The twig names what the generator is \emph{already starting to draw}; writing it as a prompt makes the generator commit to it.
+\end{frame}
+
+\begin{frame}{Results: works on two very different generators}
+\vspace{-6pt}
+\centering
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+& & KID$\downarrow$ & Legibility$\uparrow$ & IQA$\uparrow$ & Unrecog.$\downarrow$\\
+\midrule
+\multirow{3}{*}{Sana} & no loop & 3.86 & 3.06 & 0.798 & 0.337\\
+ & \textbf{SPROUT} (sampled) & 2.68 & \textbf{3.46} & \textbf{0.863} & 0.256\\
+ & SPROUT (threshold) & \textbf{1.63} & 3.42 & 0.825 & \textbf{0.130}\\
+\midrule
+\multirow{2}{*}{PixelDiT} & no loop & 5.47 & 2.88 & 0.749 & 0.311\\
+ & \textbf{SPROUT} & \textbf{3.64} & \textbf{3.10} & \textbf{0.811} & \textbf{0.260}\\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+\snote{\footnotesize\textbf{no loop}: plain generator, no twigs\\ \textbf{sampled}: keep object $c$ with probability $p_c$ (used everywhere) \quad \textbf{threshold}: keep $p_c>0.5$, $-58\%$ KID but fewer distinct objects}
+
+\vspace{0pt}
+\begin{columns}
+\column{0.32\textwidth}\centering{\Large\textbf{\lo{$-31\%$}}}\\\small KID, Sana (sampled)
+\column{0.32\textwidth}\centering{\Large\textbf{\lo{$-33\%$}}}\\\small KID, PixelDiT
+\column{0.32\textwidth}\centering{\Large\textbf{\lo{$+0.22$ to $+0.40$}}}\\\small legibility, both models
+\end{columns}
+\end{frame}
+
+\begin{frame}{What it looks like}
+\centering
+\begin{tikzpicture}
+\node[inner sep=0] (img) {\includegraphics[height=0.62\textheight]{figs/qualitative4.jpg}};
+\foreach \f/\l in {0.12/no loop,0.366/\lo{+ SPROUT},0.629/no loop,0.877/\lo{+ SPROUT}}
+  \node[below,font=\scriptsize,inner sep=2pt] at ($(img.south west)!\f!(img.south east)$) {\l};
+\draw[decorate,decoration={brace,mirror,amplitude=3pt},lgrey] ([yshift=-16pt]img.south west) -- ($([yshift=-16pt]img.south west)!0.486!([yshift=-16pt]img.south east)$) node[midway,below=3pt,font=\small\bfseries,text=trunk]{Sana};
+\draw[decorate,decoration={brace,mirror,amplitude=3pt},lgrey] ($([yshift=-16pt]img.south west)!0.508!([yshift=-16pt]img.south east)$) -- ([yshift=-16pt]img.south east) node[midway,below=3pt,font=\small\bfseries,text=trunk]{PixelDiT};
+\end{tikzpicture}
+
+\snote{Same noise per row; rows picked by a fixed rule. Sana: scenes become a cat, a person, a train. PixelDiT: smaller, local fixes.}
+\end{frame}
+
+\begin{frame}{Baselines: PAG and SEG}
+\centering
+\begin{tikzpicture}
+\node[plain] (x) at (0,0) {$x_t$};
+\node[trunkb,font=\scriptsize] (g) at (2.3,0.55) {generator (normal)};
+\node[box,draw=bad,fill=bad!6,font=\scriptsize] (b) at (2.3,-0.55) {generator, attention \emph{broken}};
+\node[plain,font=\scriptsize] (u) at (4.6,0.55) {$u$};
+\node[plain,font=\scriptsize] (up) at (4.6,-0.55) {$u_{\text{weak}}$};
+\node[box,draw=loopc,fill=loopc!8,font=\scriptsize] (v) at (7.3,0) {$v = u + s\,(u - u_{\text{weak}})$\\move \emph{away} from the weak version};
+\draw[ar] (x)--(g); \draw[ar] (x)--(b); \draw[ar] (g)--(u); \draw[ar] (b)--(up); \draw[fb] (u)--(v); \draw[fb] (up)--(v);
+\end{tikzpicture}
+
+\vspace{2pt}
+\small Like classifier-free guidance, but with no prompt: the ``bad'' prediction comes from breaking the model's own attention.
+
+\vspace{4pt}
+\raggedright
+\begin{columns}[T]
+\column{0.32\textwidth}\small
+\textbf{Self-attention}: each patch looks at all others
+\[
+\mathrm{Attn} = \underbrace{\mathrm{softmax}(QK^\top/\!\sqrt d)}_{A}\,V
+\]
+\column{0.32\textwidth}\small
+\textbf{PAG} (Perturbed-Attention): $A$ becomes the identity, each patch sees only itself
+\[
+A_{\text{weak}} = I \;\Rightarrow\; \mathrm{Attn}_{\text{weak}} = V
+\]
+\column{0.34\textwidth}\small
+\textbf{SEG} (Smoothed Energy): blur the queries; at full blur every query is the average
+\[
+q_i \to \bar q = \tfrac1N\textstyle\sum_j q_j \;\Rightarrow\; \text{uniform } A
+\]
+\end{columns}
+\snote{\footnotesize Both act on the middle third of the blocks. $s$: guidance strength. Without global structure the weak prediction is blurry or texture-like, so moving away from it sharpens structure.}
+\end{frame}
+
+\begin{frame}{Against other training-free guidance methods}
+\centering
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+PixelDiT, 200 images & KID$\downarrow$ & Legibility$\uparrow$ & IQA$\uparrow$ & Unrecog.$\downarrow$\\
+\midrule
+no loop & 5.47 & 2.88 & 0.749 & 0.311\\
+SEG & 5.55 & 2.91 & 0.708 & 0.271\\
+PAG & 2.99 & 2.98 & 0.687 & 0.261\\
+SPROUT & 3.64 & 3.10 & \textbf{0.811} & 0.260\\
+\textbf{PAG + SPROUT} & \textbf{2.96} & \textbf{3.21} & 0.750 & \textbf{0.191}\\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\raggedright\small
+\begin{itemize}
+\item PAG's default strength $s{=}3$ turns PixelDiT images into noise; $s{=}0.25$ was the best of a sweep.
+\item SPROUT changes \emph{what} is drawn, PAG \emph{how sharply}. Together: legibility $+0.23$ [0.15, 0.32] and unrecognisable area $-0.07$ over PAG alone; KID about the same; IQA lower than SPROUT alone.
+\end{itemize}
+\end{frame}
+
+\section{Twigs on video editing}
+
+\begin{frame}{The task: move an object, frame by frame}
+\centering
+\begin{tikzpicture}
+\node[plain] (f) {frame $t$};
+\node[plain,below=0.3cm of f] (txt) {``the dog moves left''};
+\node[trunkb,right=1.0cm of f,yshift=-0.35cm,minimum height=1.1cm] (w) {\textbf{video editor W1}\\\footnotesize Wan 2.1 (1.3B), fine-tuned\\\footnotesize on our edit pairs};
+\node[plain,right=1.0cm of w] (f1) {frame $t{+}1$};
+\draw[ar] (f)--(w); \draw[ar] (txt)--(w); \draw[ar] (w)--(f1);
+\end{tikzpicture}
+
+\vspace{10pt}
+\begin{itemize}\small
+\item \key{W1}{our baseline editor: a public video model (Wan 2.1 VACE) with a small LoRA add-on}
+\item \key{Data}{fixed-camera clips: YouTube-VOS (113 test edits) and DAVIS (96 edits, never used in training)}
+\item \textbf{Common failure:} the editor doesn't move the object, or moves it to the wrong place.
+\item \textbf{Twig:} a \tw{silhouette twig} predicts where the object should end up.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Even the perfect answer is ignored after the first few steps}
+\centering
+\begin{tikzpicture}[x=0.36cm]
+\fill[loopc!25] (0.15,0.12) rectangle (3,0.5);
+\node[font=\scriptsize,above,text=loopc] at (1.5,0.5) {editor decides};
+\draw[thick,lgrey,-{Stealth}] (0,0)--(26,0) node[right,font=\small,text=grey]{sampling step};
+\foreach \x in {0,4,8,12,16,20,25}{\draw[lgrey] (\x,0.08)--(\x,-0.08) node[below,font=\scriptsize,text=grey]{\x};}
+\foreach \x in {4,8}{\draw[twig,thick] (\x,0)--(\x,1.0);}
+\foreach \x in {10,14}{\draw[twig,thick] (\x,0)--(\x,1.0);}
+\node[twigb,font=\scriptsize] at (6,1.45) {true mask at steps 4, 8\\mask IoU $+0.011$};
+\node[twigb,font=\scriptsize] at (15.8,1.45) {true mask at steps 10, 14\\mask IoU $+0.015$};
+\draw[loopc,very thick] (0,0)--(0,-1.0);
+\node[box,draw=loopc,fill=loopc!10,font=\scriptsize,anchor=west] at (-0.6,-1.45) {true mask from step 0: \textbf{mask IoU $+0.171$}, PSNR $+2.0$ dB};
+\end{tikzpicture}
+
+\vspace{6pt}
+\begin{itemize}\small
+\item \key{true mask}{the real position of the object, handed to the editor (an upper bound)}
+\item \key{mask IoU}{overlap (0 to 1) between where the object was drawn and where it really is. Gains are over W1.}
+\item \key{PSNR}{pixel-level match to the real next frame, in dB. Higher is better.}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{SPROUT-R: read the twig after one step, then Restart}
+\centering
+\begin{tikzpicture}
+\node[plain] (f) {frame + text};
+\node[trunkb,right=0.7cm of f] (p1) {editor\\\footnotesize pass 1: \textbf{one} step};
+\node[twigb,right=0.7cm of p1] (s) {silhouette twig\\\footnotesize where will the object be?};
+\node[trunkb,below=0.7cm of p1] (p2) {editor\\\footnotesize pass 2: same inputs \& noise};
+\node[plain,left=1.9cm of p2] (o) {frame $t{+}1$};
+\draw[ar] (f)--(p1); \draw[ar] (p1)--(s);
+\draw[ar] (f.south) -- ++(0,-0.35) -| ([xshift=-6pt]p2.north);
+\draw[ar] (p2)--(o);
+\draw[fb] (s.south) |- node[pos=0.25,right,font=\scriptsize,text=loopc]{mask from step 0} (p2.east);
+\end{tikzpicture}
+
+\vspace{8pt}
+\small Same principle as SPROUT: write the twig's prediction into an input the editor obeys, \emph{before} it commits; here a mask instead of text.
+
+\vspace{4pt}
+\snote{Cost: about 1.04 normal runs, because pass 1 is a single step.}
+\end{frame}
+
+\begin{frame}{SPROUT-R: turning the twig's guess into a mask}
+\textbf{Pushed read.} An unsure twig leans towards ``the object stays'', so we push its guess away from the current position:
+\[
+m = \mathbf{1}\!\left[\,\tw{p} + \lambda\,(\tw{p} - m_{\text{src}}) > \tfrac12\right]
+\]
+\begin{itemize}\small
+\item \key{$\tw{p}$}{twig's per-pixel probability that the object will be there}
+\item \key{$m_{\text{src}}$}{where the object is now} \quad \key{$\lambda$}{push strength} \quad \key{$>\tfrac12$}{pixel goes into the mask}
+\item This is classifier-free guidance applied to the twig, with ``stay'' as the empty prediction.
+\end{itemize}
+
+\vspace{6pt}
+\textbf{Why train the twig only on very noisy inputs?}
+\begin{itemize}\small
+\item After one step the image is almost pure noise, so the twig can't copy the answer; it must \emph{predict} it.
+\item Trained on all noise levels and read late, the twig just copies the editor's (wrong) output back: no gain.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Video results}
+\centering\small
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+& & mask IoU & identity & \multicolumn{2}{c}{edit done}\\
+\cmidrule(lr){5-6}
+dataset & push & gain over W1 & gain over W1 & ours & W1\\
+\midrule
+YouTube-VOS & soft ($\lambda{=}0.5$) & $\mathbf{+0.059}^{*}$ & $\mathbf{+0.025}^{*}$ & 0.912 & \textbf{0.947}\\
+            & gated & $+0.036^{*}$ & $+0.008$ & \textbf{0.947} & 0.938\\
+DAVIS (unseen) & soft ($\lambda{=}0.5$) & $+0.038^{*}$ & $\mathbf{+0.038}^{*}$ & 0.708 & \textbf{0.760}\\
+            & gated & $\mathbf{+0.044}^{*}$ & $+0.019$ & \textbf{0.781} & 0.771\\
+\midrule
+\multicolumn{2}{@{}l}{control: deliberately wrong silhouette} & \textcolor{bad}{$-0.084$} & \textcolor{bad}{$-0.112$} & -- & --\\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\raggedright
+\begin{itemize}\small
+\item \key{identity}{object still looks like itself} \quad \key{edit done}{AI judge says the edit happened} \quad $^{*}$\,significant
+\item \key{gated}{push hard ($\lambda{=}3$) only when the twig predicts a move}
+\item Placement improves in all four settings. The soft push completes fewer edits; the gated push brings completion back level with W1.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Video: what it looks like}
+\centering
+\includegraphics[height=0.70\textheight]{figs/video_examples.jpg}
+
+\snote{\footnotesize Text-only edits. Columns: source frame, real next frame, W1 editor, W1 + twig restart (SPROUT-R). Two rows from a seeded random sheet of test edits. W1 often leaves the object in place or redraws it; the restart moves it.}
+\end{frame}
+
+\begin{frame}{Why the restart and the push work}
+\textbf{Restart = one resampling step.}
+Pass 1 gives a frame and an implied mask; pass 2 redraws the frame given the twig's mask (one Gibbs step on frame and mask).
+\[
+\text{restart helps} \iff \text{twig's mask is closer to the truth than the mask pass 1 implies}
+\]
+\snote{This is why a twig read late, which copies the editor's own (wrong) output, gives no gain.}
+
+\vspace{8pt}
+\textbf{The push is the optimal decision under unequal costs.}
+Outside the current silhouette, $\mathbf 1[\,p + \lambda(p - m_{\text{src}}) > \tfrac12\,]$ is the best possible (Bayes) decision when
+\[
+\text{cost of missing a real move} = (1+2\lambda)\times\text{cost of inventing a fake one}
+\]
+\snote{So $\lambda$ is not just a knob: it says how much worse a missed edit is than a spurious one.\\ Measured: raising $\lambda$ moves the read's overlap with the old silhouette from 0.78 to 0.59, the value of real edits.}
+\end{frame}
+
+\begin{frame}{Why the gate: fidelity vs.\ edit strength}
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+push policy (same noise as W1) & \multicolumn{2}{c}{YouTube-VOS} & \multicolumn{2}{c}{DAVIS (unseen)}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+& IoU gain & edit done & IoU gain & edit done\\
+\midrule
+gentle everywhere ($\lambda{=}0.5$) & \textbf{+0.059} & 0.912 & +0.038 & \textcolor{bad}{0.708}\\
+strong everywhere ($\lambda{=}3$ + motion) & +0.038 & \textbf{0.947} & \textbf{+0.039} & \textbf{0.823}\\
+\textbf{gated} (strong only if the twig predicts a move) & +0.051 & 0.938 & +0.037 & 0.802\\
+\midrule
+W1 editor alone & -- & 0.947 & -- & 0.760\\
+\bottomrule
+\end{tabular}
+
+\vspace{8pt}
+\raggedright
+\begin{itemize}\small
+\item \textbf{Gentle everywhere} keeps fidelity but completes fewer edits (DAVIS 0.708 vs.\ 0.760).
+\item \textbf{Strong everywhere} completes edits but gives up the fidelity gain (PSNR $-0.01$ dB vs.\ $+0.22$ gated, YouTube-VOS).
+\item \textbf{The gate keeps both}: placement up, completion close to W1 (0.938 vs.\ 0.947) or above it (0.802 vs.\ 0.760).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The twig picks the best starting noise}
+\small The same edit from different starting noises can succeed or fail. Pass 1 of SPROUT-R costs only \textbf{one} step, so we can afford to try several noises and let the twig choose.
+
+\vspace{6pt}
+\centering
+\begin{tikzpicture}
+\foreach \i/\c in {0/unsure,1/confident,2/unsure,3/medium}{
+  \node[plain,font=\scriptsize] (z\i) at (0,-\i*0.62) {noise $z_\i$};
+  \node[trunkb,font=\scriptsize,inner sep=3pt] (e\i) at (2.0,-\i*0.62) {1 step};
+  \node[twigb,font=\scriptsize,inner sep=3pt] (t\i) at (4.1,-\i*0.62) {twig: \c};
+  \draw[ar] (z\i)--(e\i); \draw[ar] (e\i)--(t\i);
+}
+\node[box,draw=loopc,fill=loopc!10,font=\scriptsize] (k) at (6.6,-0.62) {keep the most\\confident: $z_1$};
+\draw[fb] (t1.east)--(k.west);
+\node[trunkb,font=\scriptsize] (p2) at (9.4,-0.62) {pass 2\\full edit from $z_1$};
+\draw[fb] (k)--(p2);
+\node[font=\scriptsize,text=grey] at (2.0,-2.45) {(schematic)};
+\end{tikzpicture}
+
+\vspace{4pt}
+\[
+\text{conf}(z) = \frac{1}{|R|}\sum_{\text{pixels in }R} \big|\,2\tw{p}-1\,\big|, \qquad z^\star = \arg\max_{z_1..z_4}\ \text{conf}(z)
+\]
+\snote{\footnotesize $\tw{p}$: twig's per-pixel probability \quad $R$: pixels the twig or the current object covers \quad $|2p-1|$: 0 for a 50/50 guess, 1 for a sure one}
+\end{frame}
+
+\begin{frame}{Choosing the noise: results}
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+YouTube-VOS, 113 edits & identity$\uparrow$ & mask IoU$\uparrow$ & edit done$\uparrow$\\
+\midrule
+one noise (SPROUT-R, $\lambda{=}0.5$) & 0.792 & 0.405 & 0.912\\
+4 noises, pick one at random & 0.795 & 0.407 & 0.912\\
+\textbf{4 noises, twig picks} & \textbf{0.823} & 0.417 & \textbf{0.938}\\
+4 noises, average the twig maps & 0.776 & \textbf{0.418} & 0.920\\
+\bottomrule
+\end{tabular}
+
+\vspace{8pt}
+\raggedright
+\begin{itemize}\small
+\item \textbf{Twig pick vs random pick} (same cost): identity $+0.027$ [0.011, 0.045]. The gain comes from the twig's choice, not from trying more noises.
+\item A confident twig means the editor's first step already shows a clear layout, which later steps can follow cleanly.
+\item Averaging the four maps blurs the silhouette and \textcolor{bad}{lowers} identity, so we pick, not average.
+\end{itemize}
+\end{frame}
+
+%=====================================================================
+\section{Summary}
+
+\begin{frame}{Takeaways}
+\begin{enumerate}
+\item \textbf{Reproduction}: QM9 Twigs in 15 GPU-hours. $\mu$ beats the paper, $\alpha$ 8\% behind.
+\item \textbf{Caching}: $2.17\times$ faster sampling at $D{=}5$, validity unchanged.
+\item \textbf{Conditional images}: object lists in the prompt: layout $+37\%$, hallucination $-6.6$ pts.\\
+\item \textbf{Images without conditions}: the original loop is ignored; \textbf{SPROUT} writes the twig's objects into the prompt.\\
+\quad KID $-31\%$ (Sana), $-33\%$ (PixelDiT) with the same sampled read; it stacks with PAG.
+\item \textbf{Video}: \textbf{SPROUT-R} reads after one step, then restarts. Better placement, also on unseen videos; edit completion kept level (gated).
+\end{enumerate}
+\vspace{6pt}
+\begin{block}{One rule ties it together}
+A twig helps only through a channel the model already obeys, and only before the model commits.
+\end{block}
+\end{frame}
+
+\begin{frame}[standout]
+Thank you\\[8pt]
+{\normalsize Questions?}\\[10pt]
+{\footnotesize github.com/AryamaVMurthy/diffusion-twigs-image-video}
+\end{frame}
+
+\end{document}

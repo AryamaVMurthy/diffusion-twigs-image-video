@@ -64,6 +64,8 @@ def generate_pair(backbone, head, rows, arm, names, oracle_prompts=None):
 
 
 CAP_ARMS = ("no_loop", "cap_twig", "cap_shuffled", "cap_oracle")   # caption mode: no_loop = caption only
+CAPFIX_ARMS = ("cap_add", "cap_guide")   # caption kept intact: add only missing objects / twig list as extra guidance
+CAPFIX_W = float(os.environ.get("TB_CAPFIX_W", "1.5"))
 
 
 @torch.no_grad()
@@ -82,14 +84,19 @@ def generate_pair_cap(backbone, head, rows, arm, names, oracle_prompts, caps):
                            torch.ones(2, dtype=torch.bool), names, backbone.encode, backbone.device,
                            read="sample", seed=hash64("caploop", rows[0]["image_id"]))
     lists = [[], []]
+    guide = None
     for i, t in enumerate(solver.ts[:-1]):
         vel, probs = [], []
         for j, state in enumerate(z.split(1)):
             v, h = backbone.read(state, t.view(1), tuple(x[j:j + 1] for x in text))
-            if arm in ("cap_twig", "cap_shuffled") and i in fp.POINTS:
+            if arm in ("cap_twig", "cap_shuffled", "cap_add", "cap_guide") and i in fp.POINTS:
                 probs.append(head(h, t.view(1)).sigmoid().cpu())
             u, _ = backbone.read(state, t.view(1), tuple(x[j:j + 1] for x in empty))
-            vel.append(u + fp.CFG * (v - u))
+            out = u + fp.CFG * (v - u)
+            if arm == "cap_guide" and guide is not None:
+                vg, _ = backbone.read(state, t.view(1), tuple(x[j:j + 1] for x in guide))
+                out = out + CAPFIX_W * (vg - v)
+            vel.append(out)
         if arm != "no_loop" and i in fp.POINTS:
             if arm == "cap_oracle":
                 extra = list(oracle_prompts)
@@ -97,8 +104,14 @@ def generate_pair_cap(backbone, head, rows, arm, names, oracle_prompts, caps):
                 pred = reader.ids_from_probs(torch.cat(probs))
                 if arm == "cap_shuffled":
                     pred = pred[1:] + pred[:1]
+                if arm == "cap_add":
+                    pred = [[c for c in pred[k] if names[c].split("-")[0].lower() not in caps[k].lower()] for k in range(2)]
                 lists = [list(dict.fromkeys(lists[k] + pred[k]))[:12] for k in range(2)]
                 extra = [class_list_text(names, lists[k]) or "" for k in range(2)]
+            if arm == "cap_guide":
+                guide = backbone.text([f"{caps[k].rstrip('. ')}. {extra[k]}" if extra[k] else caps[k] for k in range(2)])
+                z = solver.step(i, "rgb", torch.cat(vel), z)
+                continue
             text = backbone.text([f"{caps[k].rstrip('. ')}. {extra[k]}" if extra[k] else caps[k] for k in range(2)])
         z = solver.step(i, "rgb", torch.cat(vel), z)
     if not torch.isfinite(z).all():
@@ -317,19 +330,26 @@ def fetch(tag, step):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("stage", choices=("generate", "gen1", "refs", "score"))
+    p.add_argument("stage", choices=("train", "generate", "gen1", "refs", "score"))
+    p.add_argument("--steps", type=int, default=15000, help="train: presence-twig updates (batch 32)")
     p.add_argument("--coco", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--kid", type=Path)
     p.add_argument("--tag", default="full")
     p.add_argument("--step", type=int, default=8000)
     p.add_argument("--n-ids", type=int, default=200, help="score only the first N frozen test ids (generation order)")
-    p.add_argument("--mode", choices=("main", "caption", "multi", "guidance"), default="main", help="caption: caption-conditioned arms")
+    p.add_argument("--mode", choices=("main", "caption", "multi", "guidance", "capfix"), default="main", help="caption: caption-conditioned arms")
     a = p.parse_args()
     a.backbone = "pixeldit"
     global ARMS
+    if a.mode == "main" and os.environ.get("TB_MAIN_ARMS"):
+        ARMS = tuple(os.environ["TB_MAIN_ARMS"].split(","))
+        if a.stage not in ("generate", "gen1"):
+            ARMS = ("no_loop",) + tuple(x for x in ARMS if x != "no_loop")
     if a.mode == "caption":
         ARMS = CAP_ARMS
+    elif a.mode == "capfix":
+        ARMS = CAPFIX_ARMS if a.stage in ("generate", "gen1") else ("no_loop",) + CAPFIX_ARMS
     elif a.mode == "multi":
         ARMS = MULTI_ARMS
     elif a.mode == "guidance":
@@ -364,11 +384,15 @@ def main():
     p1k.RES = ck["cfg"]["res"]
     a.out.mkdir(parents=True, exist_ok=True)
     torch.save({k[9:]: v for k, v in ck["heads"].items() if k.startswith("presence.")}, a.out / "pixeldit_presence.pt")
+    if os.environ.get("TB_PRESENCE") and a.stage != "train":
+        import shutil
+        shutil.copy(os.environ["TB_PRESENCE"], a.out / "pixeldit_presence.pt")
+        print(f"presence twig replaced by {os.environ['TB_PRESENCE']}", flush=True)
     if a.stage == "gen1":
         import json
         device = torch.device("cuda", 0)
         caps = None
-        if a.mode == "caption":
+        if a.mode in ("caption", "capfix"):
             caps = {str(r["id"]): r["captions"] for r in json.loads((a.coco / "meta_val.json").read_text())}
         generate_single(a, device, splits, ARMS, caps)
         return
@@ -376,6 +400,16 @@ def main():
     torch.cuda.set_device(rank)
     device = torch.device("cuda", rank)
     dist.init_process_group("nccl")
+    if a.stage == "train":
+        # Fresh presence twig on the frozen trunk (LoRA trunk unchanged; only the twig trains).
+        fp.STEPS = a.steps
+        fp.FrozenBackbone = lambda name, dev: PixelDiTTB(dev)
+        a.backbone = "pixeldit_long"
+        try:
+            fp.train(a, device, rank)
+        finally:
+            dist.destroy_process_group()
+        return
     fp.ARMS = ARMS
     fp.FrozenBackbone = lambda name, dev: PixelDiTTB(dev)
     fp.generate_pair = generate_pair

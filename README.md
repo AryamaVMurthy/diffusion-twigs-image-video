@@ -60,6 +60,9 @@ All weights are public. Base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B
 | 4 | Sana presence twig | [`image/presence_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/presence_twig.safetensors) |
 | 4 | PixelDiT LoRA | [`pixeldit_lora.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_lora.safetensors) |
 | 4 | PixelDiT twigs (segmentation, depth, presence) | [`pixeldit_twigs.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_twigs.safetensors) |
+| 4 · ablation | Residual adapter: twig layout fed back through the token stream instead of the prompt | [`ablations/pixeldit_residual_adapter.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/ablations/pixeldit_residual_adapter.safetensors) |
+| 4 · ablation | Longer (15k-step) separately trained PixelDiT presence twig | [`ablations/pixeldit_long_presence_twig.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/ablations/pixeldit_long_presence_twig.safetensors) |
+| 4 · ablation | Presence twig on a frozen PixelDiT at 1024 px, no adapter | [`ablations/pixeldit1024_frozen_presence_twig.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/ablations/pixeldit1024_frozen_presence_twig.safetensors) |
 | 5 | Wan W1 next-frame editor | [`video/W1_wan_vace_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/W1_wan_vace_lora.safetensors) |
 | 5 | Wan silhouette twig | [`video/VT_silhouette_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/VT_silhouette_twig.safetensors) |
 

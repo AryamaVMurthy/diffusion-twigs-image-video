@@ -58,6 +58,14 @@ SPROUT changes *what* is drawn, PAG *how sharply*; combined they give the best K
 | PixelDiT LoRA (rank 8, 8k steps) | [`pixeldit_lora.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_lora.safetensors) |
 | PixelDiT twigs (segmentation, depth, presence) | [`pixeldit_twigs.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_twigs.safetensors) |
 
+### Ablation models (PixelDiT)
+
+| Ablation | What it tests | Model | Result |
+|---|---|---|---|
+| Feedback channel: residual adapter | the twig's predicted segmentation fed back into PixelDiT's token stream through a small residual adapter, instead of through the prompt | [`pixeldit_residual_adapter.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/ablations/pixeldit_residual_adapter.safetensors) | no change on any metric (legibility +0.01, not significant; KID 9.23 with and without the twig's layout) |
+| Twig training: longer, separately trained presence twig | a fresh presence twig trained for 15k steps on the frozen LoRA trunk, instead of the 8k-step twig trained with the adapter | [`pixeldit_long_presence_twig.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/ablations/pixeldit_long_presence_twig.safetensors) | SPROUT KID 4.45 vs 3.64 for the main twig (200 test images) |
+| Frozen trunk at 1024 px | a 3k-step presence twig on a fully frozen PixelDiT at its native 1024 px, with no adapter | [`pixeldit1024_frozen_presence_twig.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/ablations/pixeldit1024_frozen_presence_twig.safetensors) | SPROUT legibility 2.16 → 2.67 (+0.51, significant) |
+
 ## Where the code is
 
 ```
@@ -74,6 +82,9 @@ PixelDiT
   scripts/ada/tb_score.sh            scoring (KID, VLM legibility, CLIP-IQA, unrecognisable area)
   scripts/ada/compare_eval.py        shared scoring code
   scripts/ada/pag_sweep.sh           PAG guidance-scale sweep
+  scripts/ada/tb_train_presence.sh   longer presence-twig ablation (train + evaluate)
+  scripts/ada/presence1k.py, frozen_presence.py   frozen 1024 px presence-twig ablation
+  scripts/ada/residual_pilot.py      residual-adapter feedback ablation
 4_sprout_images/results/
   sana/                              Sana sheets, KID files and per-image scores
   pixeldit/                          PixelDiT summaries (summary_tb_*.json) and per-image scores (scores_tb_*.csv)

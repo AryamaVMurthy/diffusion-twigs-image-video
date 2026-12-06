@@ -1,6 +1,5 @@
 # Twigs Integration Plan (R5): loops, feedback and theory for both tracks
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Every experiment row is pre-registered in `docs/autoresearch_ledger.md` before it runs.
 
 **Goal:** Put the Diffusion Twigs ideas (co-evolving property "stems", trunk↔stem feedback loops) back at the centre of the project. Do it for both the image model (best: H6) and the video editor (best: Wan W1 + dual guidance). Test continuous and discrete loops end to end, and derive and test theoretical predictions about when twig feedback can help.
 

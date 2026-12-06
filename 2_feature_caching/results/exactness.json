@@ -1,0 +1,7 @@
+[
+  {
+    "config": "interval-1 vs uncached",
+    "nondeterminism_floor": 0.010758161544799805,
+    "cache_delta": 0.0015343427658081055
+  }
+]

@@ -389,10 +389,6 @@ We state the results informally; derivations are in Appendix~\ref{app:theory}.
 
 \sprout{} lets a diffusion model prompt itself with twigs grown on its own features. Writing the twig's predicted objects into the prompt improves realism and legibility on two unrelated image generators, and a restart variant improves object placement in video editing. The same information fed back through hidden states, layout inputs or residual adapters, even when it is the ground truth, has no effect. A model will listen to its own predictions, but only through a channel it already obeys and only before it has made up its mind.
 
-\section*{Limitations}
-
-Our image results are unconditional or depth-only; with a caption \sprout{} hurts, which limits its use in standard text-to-image settings. Both generators use the same 200 test images, where KID has a standard error of about $\pm0.3$. The VLM judge ran in fp16 for PixelDiT and bf16 for Sana. The video setting covers short, static-camera edits, and text-only edits still have lower absolute mask IoU than pose-guided ones. Our analysis is informal and assumes idealised score models.
-
 \section*{Acknowledgments}
 Experiments in this work were run and tracked with OpenResearch~\citep{openresearch}.
 

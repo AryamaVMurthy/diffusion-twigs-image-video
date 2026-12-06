@@ -1,0 +1,16 @@
+
+*.iml
+data
+.idea
+scripts
+!scripts/
+!scripts/**
+__pycache__/
+.pytest_cache/
+*.pyc
+/results/
+.run
+
+
+
+/exp_cond_multi/

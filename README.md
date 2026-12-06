@@ -1,179 +1,145 @@
-# Diffusion Twigs for images and video frames
+# Diffusion Twigs: from molecules to images and video
 
-Adapting **Diffusion Twigs with Loop Guidance** ([Mercatali et al., NeurIPS 2024](https://arxiv.org/abs/2410.24012)) from graphs to two new settings:
+**Anivarth Varma · Aryama V Murthy**
 
-1. **Conditional image generation.** Sana-0.6B (frozen) + LoRA, conditioned on any subset of text, segmentation and depth.
-2. **Next-frame video editing.** Given a frame and *only* a description of the change (text, the moved object's mask, or a target pose), produce the next frame. Wan 2.1 VACE + LoRA.
+[Diffusion Twigs](https://arxiv.org/abs/2410.24012) (Mercatali et al., NeurIPS 2024) pairs a **trunk** diffusion model, which generates an object, with small **stems** that predict its properties and feed them back into the trunk while it samples. This repository reproduces Diffusion Twigs on molecules, makes its sampler 2× faster, and carries the idea to large image and video generators, where it becomes **SPROUT**: diffusion models that prompt themselves with twigs grown on their own features.
 
-In both settings a small **twig** network reads the model's own denoising state and predicts a property of the final sample: which objects are present, or where the moved object will be. The prediction is fed back into generation, as the paper's loop guidance does.
+![Diffusion Twigs](assets/twigs_architecture.png)
 
-**📄 Full interactive report: <https://aryamavmurthy.github.io/diffusion-twigs-image-video/report/>**
-It has every table, the controls, the theory and an image viewer. Source: [`docs/report/`](docs/report/).
+📄 [Paper (PDF)](paper/paper.pdf) · 🖥️ [Presentation (PDF)](presentation/twigs_talk.pdf) · 🤗 Weights: [`Anivarth/Diffusion_twigs`](https://huggingface.co/Anivarth/Diffusion_twigs) (QM9) · [`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video) (Sana, Wan) · [`Anivarth/diffusion-twigs-pixeldit`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit) (PixelDiT)
 
-**🤗 Trained weights: <https://huggingface.co/Aryama/diffusion-twigs-image-video> (Sana, Wan) · <https://huggingface.co/Anivarth/diffusion-twigs-pixeldit> (PixelDiT)**
-LoRA adapters and twig heads, safetensors, 214 MB in total. See [Pretrained weights](#pretrained-weights).
+## The work, in order
 
-![Video twig restart, random test pairs](docs/results/r5/sheet_video_vtx.jpg)
-<sub>Seeded random text edits from YouTube-VOS and DAVIS, not hand-picked. Columns: source frame, real next frame, W1 editor, W1 + twig restart.</sub>
-
----
-
-## What works
-
-All numbers are on held-out data, paired against the same model without the twig. ✓ means the 95% bootstrap CI excludes 0. Every claim has a content control (the same loop fed another image's twig output) and was pre-registered in [`docs/autoresearch_ledger.md`](docs/autoresearch_ledger.md).
-
-### Images: twig self-prompting
-
-When no caption is given, a class-presence twig reads the trunk's x̂₀ at a few sampling steps. Its prediction is turned into words ("a photo containing: person, dog, grass") and fed back through the model's own text pathway. The loop is discrete and closed, and the model prompts itself.
-
-COCO test split, n = 200 images per setting:
-
-| Setting | Variant | CLIP | Unrecognisable area | VLM legibility | KID ×100 ↓ |
-|---|---|---|---|---|---|
-| Depth only | no loop | 20.33 | 0.252 | 3.31 | 5.05 |
-| | **twig loop (sampled read)** | **+0.355✓** | −0.022 | +0.035 | **3.91** |
-| | shuffled list (control) | −0.715✗ | +0.016 | −0.120✗ | 5.88 |
-| | oracle list (ceiling) | +1.310✓ | −0.027 | +0.150✓ | 3.45 |
-| Unconditional | no loop | – | 0.337 | 3.06 | 3.86 |
-| | **twig loop (threshold 0.5)** | – | **−0.207✓** | **+0.355✓** | **1.63** |
-| | shuffled list (control) | – | −0.052✓ | +0.300✓ | 3.36 |
-
-Sampled reads keep diversity where argmax reads collapse it (theory G1–G3). The shuffled control shows that the twig's *own* list is what makes samples realistic.
-
-### Video: twig restart (an outer loop)
-
-Feeding the twig's silhouette back *during* sampling does nothing, even with the true mask, because the editor commits to "move vs stay" in its first few steps (theory H4). What works is a **two-pass restart**, one Gibbs step on (frame, mask):
-1. A silhouette twig reads pass 1 at step 1. It is trained only at high noise, sees the pose skeleton, and reads the edit text through FiLM.
-2. Pass 2 re-samples from the same noise with that silhouette supplied as a mask from step 0.
-3. The twig's probabilities are **extrapolated away from "stay"** before thresholding: `mask = 1[p + λ(p − source) > ½]`. This is CFG on the twig, and theory H5 shows it is the Bayes read under change-favouring costs.
-
-Paired vs the W1 editor (Wan VACE + LoRA, dual guidance):
-
-| Setting | Mask IoU | PSNR | Identity | VLM “change done” (twig vs W1) |
-|---|---|---|---|---|
-| YouTube-VOS text, λ = 0.5 | **+0.059✓** | +0.59✓ | +0.025✓ | 0.912 vs 0.947 (n.s.) |
-| DAVIS text (unseen videos), λ = 0.5 | **+0.038✓** | +0.38✓ | +0.038✓ | 0.708 vs 0.760 (n.s.) |
-| YouTube-VOS pose + text, λ = 0.5 | **+0.050✓** | +0.59✓ | +0.020✓ | – |
-| YouTube-VOS text, λ = 3 + motion guidance | +0.038✓ | ≈0 | ≈0 | 0.947 vs 0.947 |
-| DAVIS text, λ = 3 + motion guidance | +0.039✓ | ≈0 | ≈0 | 0.823 vs 0.760 |
-| **twig-gated (recommended), YT text, fresh noise** | **+0.036✓** | **+0.26✓** | +0.008 | **0.947 vs 0.938** |
-| **twig-gated (recommended), DAVIS text, fresh noise** | **+0.044✓** | **+0.25✓** | +0.019 | **0.781 vs 0.771** |
-| twig-gated, YT pose + text | +0.045✓ | +0.24✓ | −0.007 | – |
-
-**Recommended: the twig-gated policy.** The twig's own read of pass 1 decides per clip. Where it predicts a move (overlap with the source mask < 0.85), the restart uses λ = 3 with W1's motion guidance. Otherwise it uses λ = 0.5. This is the only setting that improves localisation and fidelity with no loss in edit strength or identity. It was confirmed in a pre-registered run on fresh noise and on unseen DAVIS videos. Its parts alone fall short: λ = 0.5 alone drops DAVIS change done to 0.667✗, and motion guidance everywhere costs identity (−0.020✗). A shifted-silhouette control drops mask IoU by about 0.08✗, so pass 2 really follows the twig.
-
-## What did not work
-
-Each of these is recorded with its numbers in the ledger, and most were predicted by the theory:
-- A continuous co-evolving stem loop (twig states injected into the trunk).
-- Routing the twig's layout into the segmentation condition, and loop-aware training.
-- In-trajectory video feedback.
-- Releasing the video mask after the commitment steps.
-- Stage 1's feedback variant C vs B ([`docs/RESULTS.md`](docs/RESULTS.md)).
-
-Remaining limitations: the gated policy's PSNR gain (+0.25) is about half that of λ = 0.5 alone, and text-only edits still have lower absolute mask IoU than pose-guided ones.
-
-## Theory
-
-- [`docs/twigs_theory.md`](docs/twigs_theory.md) and [`docs/twigs_theory_ext.md`](docs/twigs_theory_ext.md): when a supplied stem is redundant (Props 1–5), why routing is neutral, and Theorem R.
-- [`docs/twigs_theory_r5b.md`](docs/twigs_theory_r5b.md):
-  - G1–G3: argmax vs sampled reads, and diversity.
-  - F1: set conditioning and twig recall.
-  - H1–H4: the video outer loop as a Gibbs step and commitment time.
-  - H5: the extrapolated read as a cost-sensitive Bayes read.
-
-  Each result comes with toy checks (`scripts/theory/`) and a scorecard against the real runs.
-
-## Repository layout
-
-```
-twigs/             library
-  model/           Sana trunk, twig heads, condition encoders
-  sample/          samplers, the class-list twig loop (loop.py), routing
-  train/           LoRA training loop and losses
-  data/            COCO preprocessing, condition rendering, masking
-  eval/            metrics, paired bootstrap, KID, VLM judge, image eval runner
-  edit/            frame-editing data mining, Sana editor, edit evaluation (incl. twig restart)
-  wan/             Wan 2.1 VACE editor, silhouette twig (MaskTwig) and its trainer
-  cli.py           single entry point (python -m twigs.cli ...)
-configs/           training configs (A, B, C, H*, T*) and eval variant specs (configs/eval/*.json)
-scripts/           analysis (analyze_edit.py, posthoc_gate.py, sheets), theory toys, cluster scripts
-tests/             unit tests
-docs/
-  RESULTS.md       Stage 1 (twig heads vs feedback) results
-  RESULTS_v2.md    method search, frame editing, and Diffusion Twigs end to end (§4)
-  autoresearch_ledger.md   every hypothesis, pre-registered before its run, with its outcome
-  plans/           the written plans
-  results/         CSVs, logs and image sheets behind every number
-  report/          the interactive HTML report (also on GitHub Pages)
-modal_app.py       Modal entry points used for Stage 1 and early Stage 2
-```
-
-## Pretrained weights
-
-All trained weights are public on the Hugging Face Hub, in two repos:
-[`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video) (Sana and Wan models) and
-[`Anivarth/diffusion-twigs-pixeldit`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit) (PixelDiT models).
-The base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B) stay frozen and download from their own repos; the release contains only what we trained.
-
-| Model | Hugging Face link | Rebuilt as | Used for |
+| # | Section | What it is | Headline result |
 |---|---|---|---|
-| Sana conditional model (seg/depth/box + object-list prompt) | [`image/H6_sana_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/H6_sana_lora.safetensors) | `RUNS/train/main_H6/ckpt_6000.pt` | conditional generation |
-| Sana LoRA + twigs (trunk of the twig loop) | [`image/TB_sana_lora_twigs.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/TB_sana_lora_twigs.safetensors) | `RUNS/train/R5_TB/ckpt_6000.pt` | SPROUT on Sana |
-| Sana presence twig (15k steps) | [`image/presence_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/presence_twig.safetensors) | `RUNS/train/R5_presence_TB_long/presence_15000.pt` | SPROUT on Sana |
-| PixelDiT LoRA (rank 8, 8k steps) | [`pixeldit_lora.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_lora.safetensors) | `PixelDiTTB` in `scripts/ada/tb_eval.py` | SPROUT on PixelDiT |
-| PixelDiT twigs: segmentation, depth, presence | [`pixeldit_twigs.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_twigs.safetensors) | `PixelDiTTB` in `scripts/ada/tb_eval.py` | SPROUT on PixelDiT |
-| Wan W1 next-frame editor (LoRA) | [`video/W1_wan_vace_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/W1_wan_vace_lora.safetensors) | `RUNS/wan/W1/ckpt_3000.pt` | video editing baseline |
-| Wan silhouette twig | [`video/VT_silhouette_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/VT_silhouette_twig.safetensors) | `RUNS/wan/VT_twig/twig_1000.pt` | SPROUT-R (twig restart) |
+| 1 | [Reproduction](1_reproduction/) | Diffusion Twigs on QM9 (α, μ), warm-started from JODO | μ MAE 0.683 (paper 0.712) in 15 GPU-hours |
+| 2 | [Feature caching](2_feature_caching/) | Training-free predictive caching of the trunk's features | **2.17× faster** sampling, validity unchanged |
+| 3 | [Conditional generation](3_conditional_generation/) | Twigs on a frozen Sana generator with segmentation / depth / box / caption inputs | layout match **+37%**, hallucination −6.6 pts |
+| 4 | [SPROUT on images](4_sprout_images/) | The presence twig writes the objects it sees into the prompt | KID **−31%** (Sana), **−33%** (PixelDiT); stacks with PAG |
+| 5 | [SPROUT-R on video](5_sprout_video/) | Read a silhouette twig after one step, then restart the editor | better object placement on unseen DAVIS videos |
 
-```bash
-python scripts/checkpoints.py fetch RUNS    # downloads and rebuilds the .pt layout above; then use --runs RUNS
+Each section folder has its own README with the description, diagrams, results, models and a map of the code it uses.
+
+## 1 · Reproduction
+
+We reproduce Diffusion Twigs on QM9 conditioned on polarizability α and dipole moment μ, starting from the JODO checkpoint (15 h, 4× RTX 2080 Ti): MAE α 1.576 and μ **0.683**, against the paper's 1.46 and 0.712, with 96.5% valid molecules. → [1_reproduction](1_reproduction/)
+
+## 2 · Predictive feature caching
+
+The trunk's features change smoothly between sampling steps, so we compute them every *D* steps and forecast them in between (Newton backward differences), while the stems run every step. At D = 5 sampling is 2.17× faster with validity unchanged. → [2_feature_caching](2_feature_caching/)
+
+![Caching](assets/caching_overview.png)
+
+## 3 · Conditional generation
+
+Twigs grown on a frozen Sana-0.6B follow a given layout. Encoding the maps sharply and writing the map's objects into the prompt raises layout match by 37% and box recall by 36% over the baseline. → [3_conditional_generation](3_conditional_generation/)
+
+![Conditional generation](assets/conditional_pipeline.png)
+
+## 4 · SPROUT: models that prompt themselves
+
+With no conditions, a presence twig reads the generator mid-sampling and its object list becomes the prompt. On two very different generators (latent Sana, pixel-space PixelDiT) KID falls by 31% and 33%, and combined with PAG it gives the best results of all methods tested. → [4_sprout_images](4_sprout_images/)
+
+![SPROUT](assets/sprout.png)
+
+## 5 · SPROUT-R: video editing
+
+A video editor commits to moving an object within its first steps, so a silhouette twig reads one step of a first pass and the editor restarts from the same noise with the twig's mask. Placement improves on YouTube-VOS and unseen DAVIS videos, and the twig can also pick the best of four starting noises. → [5_sprout_video](5_sprout_video/)
+
+![SPROUT-R](assets/sprout_r.png)
+
+## Trained models
+
+All weights are public. Base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B, JODO) download from their own repos; we release only what we trained.
+
+| Section | Model | Hugging Face |
+|---|---|---|
+| 1, 2 | QM9 Twigs (α, μ), warm-started from JODO | [`Anivarth/Diffusion_twigs`](https://huggingface.co/Anivarth/Diffusion_twigs) |
+| 3 | Sana conditional model | [`image/H6_sana_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/H6_sana_lora.safetensors) |
+| 4 | Sana LoRA + twigs | [`image/TB_sana_lora_twigs.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/TB_sana_lora_twigs.safetensors) |
+| 4 | Sana presence twig | [`image/presence_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/image/presence_twig.safetensors) |
+| 4 | PixelDiT LoRA | [`pixeldit_lora.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_lora.safetensors) |
+| 4 | PixelDiT twigs (segmentation, depth, presence) | [`pixeldit_twigs.safetensors`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit/blob/main/pixeldit_twigs.safetensors) |
+| 5 | Wan W1 next-frame editor | [`video/W1_wan_vace_lora.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/W1_wan_vace_lora.safetensors) |
+| 5 | Wan silhouette twig | [`video/VT_silhouette_twig.safetensors`](https://huggingface.co/Aryama/diffusion-twigs-image-video/blob/main/video/VT_silhouette_twig.safetensors) |
+
+`python scripts/checkpoints.py fetch RUNS` downloads the Sana and Wan weights into the layout `twigs.cli` expects.
+
+## Directory structure
+
+```
+.
+├── README.md
+├── 1_reproduction/                 QM9 Diffusion Twigs reproduction
+│   ├── README.md
+│   ├── run.sh                      train from JODO, sample, evaluate
+│   └── Diffusion_twigs/            Twigs source (vendored, with fixes)
+│       ├── reproduce.py            CLI: qm9-train / qm9-sample
+│       ├── repro/                  reproduction harness (training, sampling, metrics, JODO warm start, caching)
+│       ├── models/                 equivariant graph transformer (trunk) and stem heads
+│       ├── configs/, datasets/, evaluation/, diffusion/, cond_gen/
+│       ├── losses.py, sampling.py, run_lib.py, main.py
+│       └── tests/                  unit tests (including the cache)
+├── 2_feature_caching/              predictive feature caching
+│   ├── README.md
+│   ├── cache_sweep.sh              neutrality check, calibration, speed/quality sweep
+│   └── results/                    sweep configurations and neutrality measurement
+├── 3_conditional_generation/       twigs on Sana with layout inputs
+│   ├── README.md
+│   └── results/                    test-split comparisons, example sheets, first-stage runs
+├── 4_sprout_images/                SPROUT on Sana and PixelDiT
+│   ├── README.md
+│   └── results/
+│       ├── sana/                   Sana sheets, KID and per-image scores
+│       └── pixeldit/               PixelDiT summaries and per-image scores (SPROUT, PAG/SEG, captions, multi-twig)
+├── 5_sprout_video/                 SPROUT-R video editing
+│   ├── README.md
+│   └── results/
+│       ├── twig_restart/           per-edit scores and twig logs for each restart variant, example sheets
+│       ├── editor_v2/              editor training and evaluation scores
+│       └── seed_search_scores.csv
+├── twigs/                          shared image + video library (sections 3–5)
+│   ├── cli.py                      single entry point: python -m twigs.cli ...
+│   ├── model/                      Sana trunk, twig heads, condition encoders, presence twig
+│   ├── sample/                     samplers and the self-prompting loop (loop.py)
+│   ├── train/                      LoRA training loop and losses
+│   ├── data/                       COCO preprocessing, condition rendering, class-list prompts
+│   ├── eval/                       metrics, paired bootstrap, KID, VLM judge
+│   ├── edit/                       frame-pair mining, edit evaluation, twig restart, seed search
+│   └── wan/                        Wan 2.1 VACE editor and silhouette twig
+├── configs/                        training configs (A, H6, TB, ...) and evaluation specs (configs/eval/)
+├── scripts/
+│   ├── ada/                        PixelDiT pipelines: generation, SPROUT / PAG / SEG, scoring, twig training
+│   ├── modal/                      PixelDiT training and video seed-search jobs
+│   ├── turing/                     Slurm wrappers and environment setup
+│   ├── theory/                     toy models behind the analysis
+│   ├── checkpoints.py              fetch / export Hugging Face weights
+│   └── analyze_*.py, gated_policy.py, ...   analysis scripts
+├── tests/                          unit tests for the image + video library
+├── theory/                         theory notes and toy-model figures
+├── paper/                          paper (LaTeX, PDF, Overleaf zip)
+├── presentation/                   slides (LaTeX, PDF, figures)
+├── assets/                         diagrams used in the READMEs
+├── extras/lora_twigs/              Twigs for LoRA weight generation
+├── modal_app.py                    Modal entry points
+└── requirements.txt
 ```
 
-The files are weights-only safetensors, with each run's training config in the metadata. `scripts/checkpoints.py export` re-creates them from training outputs.
-
-## Reproducing
-
-Python 3.12 and one 48 GB GPU per job (L40S / A100 / H100).
+## Setup
 
 ```bash
+# image + video (sections 3–5): Python 3.12, one 48 GB GPU per job
 pip install "torch==2.14.1" torchvision --index-url https://download.pytorch.org/whl/cu126
 pip install -r requirements.txt
 python -m pytest tests -q
+
+# molecules (sections 1–2)
+conda env create -f 1_reproduction/Diffusion_twigs/env.yml
+bash 1_reproduction/run.sh
 ```
 
-Model weights come from the Hugging Face Hub. [`scripts/turing/setup.sh`](scripts/turing/setup.sh) lists them: Sana 600M, Wan 2.1 VACE, Mask2Former, Depth Pro, Depth Anything V2, CLIP, DINOv2, ViTPose and Qwen2.5-VL-7B. Data is COCO 2017, YouTube-VOS 2019 and DAVIS 2017. `python -m twigs.cli --data DATA --runs RUNS wan_data` mines the static-camera frame pairs.
-
-Every experiment is a `twigs.cli` subcommand. Variants are given as JSON. The exact specs used are in `configs/eval/` and in the ledger.
-
-```bash
-# image: train the trunk, train the presence twig, then evaluate the twig loop on the test split
-python -m twigs.cli --data DATA --runs RUNS train --config configs/TB.yaml --out R5_TB          # -> RUNS/train/R5_TB/ckpt_6000.pt
-python -m twigs.cli --data DATA --runs RUNS presence_train --ckpt RUNS/train/R5_TB/ckpt_6000.pt \
-    --out R5_presence_TB_long --steps 15000
-# configs/eval/r5_main_p2.json lists the variants (no loop, twig loop reads, shuffled control, oracle list);
-# its checkpoint paths point at our cluster scratch, so edit them to your RUNS directory first.
-python -m twigs.cli --data DATA --runs RUNS experiment_eval --name main --split test --n-ids 200 \
-    --subsets '[0, 4]' --ckpts "$(cat configs/eval/r5_main_p2.json)"
-
-# video: train the text-reading silhouette twig, then evaluate the twig restart
-python -m twigs.cli --data DATA --runs RUNS wan_twig_train --out VT_twig \
-    --overrides '{"editor": "RUNS/wan/W1/ckpt_3000.pt", "skel": true, "txt_dim": 4096, "t_range": [0.8, 1.0], "steps": 1000}'
-python -m twigs.cli --data DATA --runs RUNS edit_eval --name vt --no-baselines --subsets '[8]' \
-    --ckpts '{"W1vt": {"kind": "wan", "lora_rank": 32, "ckpt": "RUNS/wan/W1/ckpt_3000.pt", "src_cfg": 1.5,
-              "twig": "RUNS/wan/VT_twig/twig_1000.pt", "twig_steps": [1], "twig_restart": true,
-              "twig_early_exit": true, "twig_extrap": 0.5}}'
-python scripts/analyze_edit.py BASELINE.csv RUNS/edit_eval/vt/edit_scores.csv --refs W1_3k_dual15
-```
-
-[`scripts/turing/`](scripts/turing/) holds the Slurm wrappers we used. Set `SBATCH_ACCOUNT` before running `sbatch`.
-
-## Compute
-
-Stage 1 and early Stage 2 ran on Modal ($44.59 in total). Everything after that ran on a university GPU cluster with at most 4 × L40S. [`docs/compute_log.md`](docs/compute_log.md) records every decision.
+Data: QM9 (sections 1–2), COCO 2017 (3–4), YouTube-VOS 2019 and DAVIS 2017 (5). `scripts/turing/setup.sh` lists every pretrained model used (Sana, PixelDiT, Wan 2.1 VACE, Mask2Former, Depth Anything V2, CLIP, DINOv2, Qwen2.5-VL).
 
 ## Credits
 
-- Diffusion Twigs: Mercatali et al., NeurIPS 2024 ([paper](https://arxiv.org/abs/2410.24012), [code](https://github.com/Aalto-QuML/Diffusion_twigs)).
-- Models: [Sana](https://github.com/NVlabs/Sana), [Wan 2.1 / VACE](https://github.com/Wan-Video/Wan2.1), Mask2Former, Depth Anything V2, Depth Pro, DINOv2, ViTPose, Qwen2.5-VL.
-- Data: COCO, YouTube-VOS and DAVIS.
+Diffusion Twigs: Mercatali et al., NeurIPS 2024 ([paper](https://arxiv.org/abs/2410.24012), [code](https://github.com/Aalto-QuML/Diffusion_twigs)). JODO, [Sana](https://github.com/NVlabs/Sana), [PixelDiT](https://github.com/NVlabs/PixelDiT), [Wan 2.1 / VACE](https://github.com/Wan-Video/Wan2.1), Mask2Former, Depth Anything V2, DINOv2, Qwen2.5-VL. Data: QM9, COCO, YouTube-VOS, DAVIS.

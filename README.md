@@ -6,7 +6,7 @@
 
 ![Diffusion Twigs](assets/twigs_architecture.png)
 
-📄 [Paper (PDF)](paper/paper.pdf) · 🖥️ [Presentation (PDF)](presentation/twigs_talk.pdf) · 🤗 Weights: [`Anivarth/Diffusion_twigs`](https://huggingface.co/Anivarth/Diffusion_twigs) (QM9) · [`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video) (Sana, Wan) · [`Anivarth/diffusion-twigs-pixeldit`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit) (PixelDiT)
+🖥️ [Presentation (PDF)](presentation/twigs_talk.pdf) · 🤗 Weights: [`Anivarth/Diffusion_twigs`](https://huggingface.co/Anivarth/Diffusion_twigs) (QM9) · [`Aryama/diffusion-twigs-image-video`](https://huggingface.co/Aryama/diffusion-twigs-image-video) (Sana, Wan) · [`Anivarth/diffusion-twigs-pixeldit`](https://huggingface.co/Anivarth/diffusion-twigs-pixeldit) (PixelDiT)
 
 ## The work, in order
 
@@ -117,7 +117,6 @@ All weights are public. Base models (Sana-0.6B, PixelDiT-1.3B, Wan 2.1 VACE-1.3B
 │   └── analyze_*.py, gated_policy.py, ...   analysis scripts
 ├── tests/                          unit tests for the image + video library
 ├── theory/                         theory notes and toy-model figures
-├── paper/                          paper (LaTeX, PDF, Overleaf zip)
 ├── presentation/                   slides (LaTeX, PDF, figures)
 ├── assets/                         diagrams used in the READMEs
 ├── extras/lora_twigs/              Twigs for LoRA weight generation

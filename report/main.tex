@@ -1,0 +1,1325 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1.85cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs,multirow,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc,shapes.geometric,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{multicol}
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{12pt plus 1fil}
+\makeatother
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\setlist{itemsep=1pt,topsep=3pt}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+\setlength{\textfloatsep}{9pt plus 2pt minus 3pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{0pt}
+\renewcommand{\bibfont}{\footnotesize}
+\setlength{\bibsep}{0pt plus 0.3pt}
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+\algrenewcommand\algorithmicrequire{\textbf{Input}}
+\algrenewcommand\algorithmicensure{\textbf{Output}}
+\algrenewcommand\alglinenumber[1]{\scriptsize #1}
+\newcommand{\sig}{$^{\ast}$}
+\newcommand{\indic}{\mathbf{1}}
+\newcommand{\E}{\mathbb{E}}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\definecolor{trunk}{RGB}{52,101,164}
+\definecolor{stem}{RGB}{78,154,6}
+\definecolor{fb}{RGB}{206,92,0}
+\definecolor{grey}{RGB}{110,110,110}
+\definecolor{purp}{RGB}{117,80,123}
+
+\tikzset{
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, font=\small},
+  tbox/.style={box, draw=trunk, fill=trunk!8},
+  sbox/.style={box, draw=stem, fill=stem!8},
+  fbox/.style={box, draw=fb, fill=fb!8},
+  gbox/.style={box, draw=grey, fill=grey!6},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+}
+\pgfplotsset{
+  every axis/.append style={font=\small, tick label style={font=\footnotesize}, label style={font=\small}, legend style={font=\footnotesize}},
+}
+
+\title{\textbf{Diffusion Twigs with Loop Guidance}\\[4pt]
+\large Understanding, Reproduction, Faster Sampling, and Extensions to Images and Video\\[3pt]
+\normalsize Course project report}
+\author{Anivarth Varma \and Aryama V Murthy}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-1.2em}
+
+\begin{abstract}
+\noindent
+This report studies \emph{Diffusion Twigs with Loop Guidance} by Mercatali et al.\ (NeurIPS 2024)~\cite{twigs}, a score-based method for generating graphs and molecules with requested properties.
+A \emph{trunk} diffusion over the structure is paired with small \emph{stem} diffusions over the properties, and the two exchange information at every sampling step (\emph{loop guidance}).
+We explain the method in full, place it among earlier work and eight works that followed it, and list its limitations.
+We then reproduce its experiment on QM9, a standard set of small molecules, conditioned on two properties.
+An audit of the released code finds 13 defects, two of which mix examples inside the property loss.
+After fixing them and starting from the weights of JODO, the strongest earlier model, we obtain a mean absolute error (MAE) of 1.58 for polarizability and 0.683 for dipole moment, against the paper's 1.46 and 0.712, with 96.5\% valid molecules.
+We extend the work in three directions.
+Predictive feature caching with a Newton forecast makes sampling $2.17\times$ faster with validity unchanged.
+On frozen image generators, feeding the twig's prediction back through the prompt (\textbf{SPROUT}) cuts the distance to real images (KID) by 31 to 33\% when no caption is given.
+For video editing, \textbf{SPROUT-R} reads a twig after one step and restarts the edit, which improves object placement on unseen videos.
+For each system we explain why it works.
+\end{abstract}
+
+\begin{center}
+\fbox{\begin{minipage}{0.97\linewidth}\small
+\textbf{Code and models}\\[2pt]
+\begin{tabular}{@{}l@{\ \ }l@{}}
+Code for every part & \url{https://github.com/AryamaVMurthy/diffusion-twigs-image-video} \\
+Code audit and 46 tests & \url{https://github.com/AryamaVMurthy/diffusion-twigs-reproduction} \\
+QM9 Twigs model & \url{https://huggingface.co/Anivarth/Diffusion_twigs} \\
+Sana and Wan models & \url{https://huggingface.co/Aryama/diffusion-twigs-image-video} \\
+PixelDiT models & \url{https://huggingface.co/Anivarth/diffusion-twigs-pixeldit} \\
+\end{tabular}
+\end{minipage}}
+\end{center}
+\vspace{4pt}
+
+\setcounter{tocdepth}{1}
+\begingroup\small
+\begin{multicols}{2}
+\tableofcontents
+\end{multicols}
+\endgroup
+
+%=====================================================================
+\section{Problem statement and motivation}
+\label{sec:intro}
+
+\paragraph{Problem statement.}
+Many design problems are inverse problems.
+A chemist wants a molecule with a given polarizability. A drug designer wants a molecule that binds well to a protein.
+The forward direction is easy. Given a molecule, a simulator or a trained predictor returns its properties, and the answer is unique.
+The inverse direction is hard. Many molecules share the same property values, and most molecules have none of the requested values (\cref{fig:inverse}).
+A generative model is a natural tool for this task. It should place its probability mass on valid structures that meet the targets.
+Diffusion models are currently the strongest generators of molecules and graphs~\cite{edm_mol,jodo,digress}.
+The question this paper asks is therefore \emph{how to steer a diffusion model towards requested properties}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small,
+  atom/.style={circle, draw, fill=white, inner sep=1.4pt, minimum size=9pt, font=\scriptsize},
+  bond/.style={thick}]
+  % forward
+  \begin{scope}[shift={(0,0)}]
+    \node[atom, fill=trunk!20] (c) at (0,0) {C};
+    \node[atom, fill=fb!25] (o) at (0,0.75) {O};
+    \node[atom] (h1) at (0.55,-0.4) {H};
+    \node[atom] (h2) at (-0.55,-0.4) {H};
+    \draw[bond, double] (c) -- (o); \draw[bond] (c) -- (h1); \draw[bond] (c) -- (h2);
+    \node[draw=grey, rounded corners, fit=(o)(h1)(h2), inner sep=4pt] (g) {};
+    \node[below=1mm of g, font=\footnotesize] {molecule $G$};
+    \node[gbox, right=12mm of g] (pred) {simulator or\\ predictor};
+    \node[sbox, right=10mm of pred] (cc) {properties\\ $c=(\alpha,\mu)$};
+    \draw[arr] (g) -- (pred); \draw[arr] (pred) -- (cc);
+    \node[above=6mm of pred, font=\bfseries] {Forward. One answer.};
+  \end{scope}
+  % inverse
+  \begin{scope}[shift={(9.4,0)}]
+    \node[sbox] (tc) at (0,0) {targets\\ $c$};
+    \node[tbox, right=8mm of tc] (gen) {conditional\\ generator};
+    \draw[arr] (tc) -- (gen);
+    \foreach \y/\n in {1.0/a, 0/b, -1.0/c} {
+      \node[draw=grey, rounded corners, minimum width=11mm, minimum height=6mm, right=12mm of gen, yshift=\y cm] (m\n) {};
+      \draw[arr] (gen.east) -- (m\n.west);
+    }
+    \foreach \n in {a,b,c} {
+      \fill[trunk!50] ($(m\n.center)+(-0.25,0)$) circle (2pt);
+      \fill[fb!60] ($(m\n.center)+(0.05,0.12)$) circle (2pt);
+      \fill[stem!60] ($(m\n.center)+(0.3,-0.1)$) circle (2pt);
+      \draw ($(m\n.center)+(-0.25,0)$) -- ($(m\n.center)+(0.05,0.12)$) -- ($(m\n.center)+(0.3,-0.1)$);
+    }
+    \node[above=6mm of gen, font=\bfseries] {Inverse. Many answers.};
+  \end{scope}
+\end{tikzpicture}
+\caption{The forward map from a molecule to its properties is well posed. The inverse map is one-to-many, so it is posed as sampling from a conditional distribution $p(G\mid c)$.}
+\label{fig:inverse}
+\end{figure}
+
+\paragraph{The paper's idea.}
+The two standard answers are classifier guidance~\cite{classifierguidance} and classifier-free guidance~\cite{cfg}.
+In both, the property is a fixed label and information flows one way, from the label to the structure.
+Diffusion Twigs~\cite{twigs} instead treat each property as a variable that is \emph{also diffused}.
+A trunk process denoises the structure. One stem process per property denoises that property while it reads the structure.
+At every sampling step the stems update from the current structure, and the trunk updates from the fresh property states.
+The paper reports the lowest property errors among the compared methods on QM9 (about 134k small organic molecules), ZINC250k (250k drug-like molecules) and two benchmark graph datasets.
+
+%=====================================================================
+\section{Background and previous work}
+\label{sec:background}
+
+\subsection{Score-based diffusion}
+A forward stochastic differential equation (SDE) $dx = f(x,t)\,dt + g(t)\,dw$ turns data $x_0\sim p_{\text{data}}$ into noise as $t$ runs from 0 to $T$~\cite{scoresde}.
+Samples are drawn by integrating the reverse-time SDE
+\begin{equation}
+  dx = \big[f(x,t) - g(t)^2\,\nabla_x \log p_t(x)\big]\,dt + g(t)\,d\bar w .
+  \label{eq:reverse}
+\end{equation}
+The score $\nabla_x\log p_t$ is unknown. It is approximated by a network $s_\theta(x,t)$ trained with denoising score matching, which regresses the network onto the score of the known noising distribution.
+The variance-preserving (VP) SDE has Gaussian marginals $x_t=\alpha_t x_0+\sigma_t\epsilon$ with $\alpha_t^2+\sigma_t^2=1$. Its discrete-time version is the denoising diffusion probabilistic model (DDPM)~\cite{ddpm}.
+A network can predict the noise $\epsilon$, the score, or the clean sample $x_0$. These are equivalent up to a known rescaling.
+Fast solvers such as DPM-Solver~\cite{dpmsolver} reduce the number of network calls at sampling time.
+
+\subsection{Guidance}
+Classifier guidance~\cite{classifierguidance} samples from $p(x\mid y)$ by adding the gradient of a noisy classifier,
+$\nabla\log p_t(x\mid y) = \nabla\log p_t(x) + \nabla\log p_t(y\mid x)$.
+Classifier-free guidance (CFG)~\cite{cfg} trains one network with and without the condition. It then extrapolates between the two predictions,
+$\tilde\epsilon = \epsilon_\theta(x_t,\varnothing) + w\,[\epsilon_\theta(x_t,y)-\epsilon_\theta(x_t,\varnothing)]$.
+MOOD~\cite{mood} adapts property guidance to molecular graphs and adds out-of-distribution control.
+In all three methods the property is a fixed input. It is never denoised itself.
+
+\subsection{Graph and molecule generation}
+HierVAE~\cite{hiervae} generates molecular graphs one motif (a common substructure such as a ring) at a time with a hierarchical autoencoder.
+GDSS~\cite{gdss} diffuses node features and the adjacency matrix jointly with a system of SDEs.
+DiGress~\cite{digress} replaces Gaussian noise with discrete noise on node and edge categories.
+For 3D molecules, EDM~\cite{edm_mol} diffuses atom types and coordinates with an E(3)-equivariant network, whose outputs rotate and shift together with the input molecule.
+JODO~\cite{jodo} diffuses atom types, bonds and coordinates together with a Diffusion Graph Transformer (DGT). It is the strongest baseline in the paper, and the Twigs trunk on QM9 is the JODO network.
+EEGSDE~\cite{eegsde} guides EDM with energy functions.
+Property accuracy is measured by the mean absolute error (MAE) between the requested value and the value that an independent property predictor assigns to the generated molecule. This predictor is a pretrained equivariant graph neural network (EGNN), not part of the generator. Generation quality is measured by five rates and one distance. Validity is the share of molecules that the RDKit chemistry toolkit accepts. Atom stability is the share of atoms with the correct valence, and molecule stability the share of molecules in which every atom is stable. Uniqueness counts distinct molecules and novelty counts molecules absent from the training set. The Fréchet ChemNet distance (FCD) compares the statistics of generated and real molecules.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize, node distance=3mm,
+  lb/.style={font=\footnotesize\bfseries, anchor=east, text width=15.5mm, align=right},
+  w/.style={gbox, font=\footnotesize, minimum width=21mm, minimum height=6mm}, node distance=1.8mm]
+  \node[lb] (l1) at (0.3,3.0) {Diffusion theory};
+  \node[lb] (l2) at (0,2.0) {Guidance};
+  \node[lb] (l3) at (0,1.0) {Graphs};
+  \node[lb] (l4) at (0,0.0) {3D molecules};
+  \node[w, right=3mm of l1] (a1) {DDPM 2020};
+  \node[w, right=of a1] (a2) {Score SDE 2021};
+  \node[w, right=of a2] (a3) {DPM-Solver 2022};
+  \node[w, right=3mm of l2] (b1) {Classifier g.\ 2021};
+  \node[w, right=of b1] (b2) {CFG 2022};
+  \node[w, right=of b2] (b3) {MOOD 2023};
+  \node[w, right=3mm of l3] (c1) {HierVAE 2020};
+  \node[w, right=of c1] (c2) {GDSS 2022};
+  \node[w, right=of c2] (c3) {DiGress 2023};
+  \node[w, right=3mm of l4] (d1) {EDM 2022};
+  \node[w, right=of d1] (d2) {EEGSDE 2023};
+  \node[w, right=of d2] (d3) {JODO 2023};
+  \node[tbox, font=\footnotesize, text width=30mm, minimum height=30mm, anchor=west] (tw) at ($(a3.east)+(7mm,-1.5)$) {\textbf{Diffusion Twigs}\\ NeurIPS 2024\\[3pt] reuses the VP SDE, ancestral sampling, the DGT and property conditioning\\[3pt] \textcolor{fb}{adds trunk and stem processes and loop guidance}};
+  \foreach \n in {a3,b3,c3,d3} \draw[arr, grey] (\n.east) -- (tw.west);
+  \node[sbox, font=\footnotesize, text width=24mm, minimum height=30mm, right=6mm of tw] (af) {\textbf{After the paper}\\ 2025 to 2026\\[2pt] flow matching\\ reward and guidance\\ validity and generalisation\\ structure and property co-evolution};
+  \draw[arr, grey] (tw) -- (af);
+\end{tikzpicture}
+\caption{Where Diffusion Twigs sits. The paper combines parts from four lines of work. Its novelty is the integration, namely properties that are diffused and that guide the structure at every step. \Cref{sec:after} reviews the works that followed.}
+\label{fig:lineage}
+\end{figure}
+
+%=====================================================================
+\section{The paper. Problem formulation}
+\label{sec:paper}
+
+\subsection{Representing a molecule}
+\label{sec:repr}
+A molecule with $N$ atoms is stored as two tensors.
+The node tensor $X\in\mathbb R^{N\times 9}$ holds three coordinates, a one-hot atom type over H, C, N, O and F, and a formal charge.
+The edge tensor $E\in\mathbb R^{N\times N\times 2}$ holds two channels per atom pair. The first says whether a bond exists. The second gives the bond order.
+Both tensors are treated as continuous during diffusion. They are rounded back to a discrete molecule only at the end.
+\Cref{tab:formaldehyde} shows formaldehyde (H$_2$CO) in this format. The properties are a separate vector, for example $c=(0.8,-0.4)$ for normalised targets of $\alpha$ and $\mu$.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Formaldehyde as model input. Left, the node tensor $X$ (coordinates in \AA, atom type, charge). Right, the edge tensor $E$ written as bond order, where 0 means no bond. The bond-exists channel is 1 wherever the order is positive.}
+\label{tab:formaldehyde}
+\begin{tabular}{@{}lrrrcccccc@{}}
+\toprule
+atom & $x$ & $y$ & $z$ & H & C & N & O & F & charge \\
+\midrule
+C  & 0.00 & $-0.01$ & 0 & 0 & 1 & 0 & 0 & 0 & 0 \\
+O  & 0.00 & 1.19 & 0 & 0 & 0 & 0 & 1 & 0 & 0 \\
+H$_1$ & 0.94 & $-0.59$ & 0 & 1 & 0 & 0 & 0 & 0 & 0 \\
+H$_2$ & $-0.94$ & $-0.59$ & 0 & 1 & 0 & 0 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & C & O & H$_1$ & H$_2$ \\
+\midrule
+C & 0 & 2 & 1 & 1 \\
+O & 2 & 0 & 0 & 0 \\
+H$_1$ & 1 & 0 & 0 & 0 \\
+H$_2$ & 1 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{From fixed labels to evolving property states}
+In conventional conditioning the target $c$ is copied into every denoising step. It never changes, and it never learns anything from the structure that is forming.
+Twigs add a property state $p_t$ for each property. The state starts as noise and is denoised alongside the structure.
+At each step the structure informs the property state, and the property state informs the next structure update (\cref{fig:chains}).
+The target $c$ is still given to the network. The property state is an extra signal that evolves.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, node distance=12mm,
+  g/.style={tbox, minimum width=11mm, minimum height=7mm},
+  p/.style={sbox, minimum width=11mm, minimum height=7mm},
+  c/.style={gbox, minimum width=9mm, minimum height=6mm}]
+  % conventional
+  \node[font=\bfseries, anchor=west] at (-1.2,1.45) {(a) Conventional conditioning};
+  \node[g] (g1) at (0,0) {$G_T$};
+  \node[g, right=of g1] (g2) {$G_{t}$};
+  \node[g, right=of g2] (g3) {$G_{s}$};
+  \node[g, right=of g3] (g4) {$G_0$};
+  \draw[arr] (g1) -- (g2); \draw[arr] (g2) -- (g3); \draw[arr, dashed] (g3) -- (g4);
+  \node[c] (c0) at ($(g2)!0.5!(g3)+(0,0.9)$) {$c$};
+  \foreach \n in {g1,g2,g3} \draw[arr, grey] (c0) -- (\n);
+  \node[font=\footnotesize, text width=36mm, align=left, anchor=west] at ($(g4.east)+(4mm,0)$) {The label is fixed. Information flows one way.};
+  % twigs
+  \begin{scope}[yshift=-2.9cm]
+  \node[font=\bfseries, anchor=west] at (-1.2,1.75) {(b) Diffusion Twigs};
+  \node[g] (h1) at (0,0) {$G_T$};
+  \node[g, right=of h1] (h2) {$G_{t}$};
+  \node[g, right=of h2] (h3) {$G_{s}$};
+  \node[g, right=of h3] (h4) {$G_0$};
+  \node[p, above=5mm of h1] (p1) {$p_T$};
+  \node[p, above=5mm of h2] (p2) {$p_t$};
+  \node[p, above=5mm of h3] (p3) {$p_s$};
+  \node[p, above=5mm of h4] (p4) {$p_0$};
+  \draw[arr] (h1) -- (h2); \draw[arr] (h2) -- (h3); \draw[arr, dashed] (h3) -- (h4);
+  \draw[arr, stem] (p1) -- (p2); \draw[arr, stem] (p2) -- (p3); \draw[arr, stem, dashed] (p3) -- (p4);
+  \foreach \i in {1,2,3} {
+    \draw[arr, fb] ([xshift=-2mm]p\i.south) -- ([xshift=-2mm]h\i.north);
+    \draw[arr, grey] ([xshift=2mm]h\i.north) -- ([xshift=2mm]p\i.south);
+  }
+  \node[c, below=4mm of $(h2)!0.5!(h3)$] (c1) {$c$};
+  \foreach \n in {h1,h2,h3} \draw[arr, grey] (c1) -- (\n);
+  \node[font=\footnotesize, text width=36mm, align=left, anchor=west] at ($(h4.east)+(4mm,0.5)$) {Property states evolve. They read the structure (grey) and guide it (orange) at every step.};
+  \end{scope}
+\end{tikzpicture}
+\caption{Conventional conditioning compared with loop guidance. In Twigs the property states $p_t$ form a second chain that is coupled to the structure chain in both directions.}
+\label{fig:chains}
+\end{figure}
+
+\subsection{Formulation}
+Let $y_s$ be the structure (the trunk variable) and $y_1,\dots,y_k\in\mathbb R$ its properties (the stem variables).
+Each is noised by its own forward SDE,
+\begin{equation}
+  dy_s = f_s(y_{s,t},t)\,dt + g_s(t)\,dw, \qquad dy_i = f_p(y_{i,t},y_{s,t},t)\,dt + g_p(t)\,dw,\qquad i=1,\dots,k.
+\end{equation}
+The joint variable $y_t=\{y_{s,t},y_{1,t},\dots,y_{k,t}\}$ follows the reverse SDE \eqref{eq:reverse}. Everything therefore depends on its score.
+The central modelling assumption is that the properties are conditionally independent given the structure,
+\begin{equation}
+  p_t(y_s,y_1,\dots,y_k) = p_t(y_s)\textstyle\prod_{i=1}^k p_t(y_i\mid y_s).
+  \label{eq:factor}
+\end{equation}
+Taking the logarithm and the gradient turns the product into a sum. The joint score splits into one trunk term and one term per stem,
+\begin{equation}
+  \nabla_{y_t}\log p_t(y_s,y_1,\dots,y_k) = \nabla\log p_t(y_s) + \textstyle\sum_{i=1}^k \nabla\log p_t(y_i\mid y_s)
+  \;\approx\; s_\theta(y_{s,t},t) + \textstyle\sum_{i=1}^k s_{\phi_i}(y_{i,t},y_{s,t},t).
+  \label{eq:score}
+\end{equation}
+Each term is learned by its own network. The trunk network $s_\theta$ is large. Each stem network $s_{\phi_i}$ is small.
+
+For conditional generation a set $C$ of properties has target values $y_C$.
+The paper factorises $p_t(y_s,\{y_i\},y_C)=\prod_i p_t(y_i\mid y_s,y_C)\,p_t(y_s,y_C)$, which gives
+\begin{equation}
+  \nabla\log p_t(y_s,\{y_i\},y_C) = \nabla\log p_t(y_s,y_C) + \textstyle\sum_{i\notin C}\nabla\log p_t(y_i\mid y_s) + \sum_{c\in C}\nabla\log p_t(y_c\mid y_s, y_c^{\text{target}}).
+  \label{eq:condscore}
+\end{equation}
+In words, the trunk sees the targets, and the stem of each conditioned property also sees its own target.
+
+\subsection{Training}
+All networks are trained jointly by score matching on the summed score (paper Eq.~9),
+\begin{equation}
+  \min_{\theta,\phi}\ \E_t\Big\{\lambda(t)\,\E_{y_0}\E_{y_t\mid y_0}\big\|s_\theta(y_{s,t},y_C)+\textstyle\sum_i s_{\phi_i}(y_{i,t},y_{s,t},y_C) - \nabla_{y_t}\log p_t(y_t\mid y_0, y_C)\big\|_2^2\Big\}.
+  \label{eq:loss}
+\end{equation}
+The released QM9 code realises this objective as in \cref{alg:train}.
+The network predicts the clean sample rather than the score.
+The position loss is computed after a Kabsch rotation that aligns the prediction with the target.
+The atom and edge channels use a plain squared error.
+Each stem regresses the clean target value. Its loss is added with weight 0.25.
+The network also uses self-conditioning. Half of the time it first makes a prediction without gradients, and that prediction is fed back as an extra input. The weights used for sampling are an exponential moving average (EMA) of the training weights.
+During training the stem input is a fresh Gaussian draw (see L5 in \cref{sec:limits}).
+
+\begin{algorithm}[htbp]
+\caption{Training Twigs on QM9, as implemented in the released code}
+\label{alg:train}
+\begin{algorithmic}[1]
+\Require data pairs $(G_0,c)$ with $G_0=(X_0,E_0)$, network $F_\theta$, cosine VP schedule $(\alpha_t,\sigma_t)$
+\Repeat
+  \State draw a batch of $(G_0,c)$ and a time $t\sim\mathcal U(0,1)$ per example
+  \State $X_t \gets \alpha_t X_0+\sigma_t\epsilon_X$ and $E_t \gets \alpha_t E_0+\sigma_t\epsilon_E$ \Comment{corrupt the structure}
+  \State $p \sim \mathcal N(0,I)$ \Comment{twig input, independent of $c$ and $t$}
+  \State $\hat G^{\text{sc}} \gets 0$. With probability $\tfrac12$, set $\hat G^{\text{sc}} \gets \mathrm{stopgrad}\,F_\theta(X_t,E_t,t,c,p,0)$ \Comment{self-conditioning}
+  \State $(\hat X_0,\hat E_0,\hat p) \gets F_\theta(X_t,E_t,t,c,p,\hat G^{\text{sc}})$
+  \State $\mathcal L \gets 1.0\,\|\hat X^{\text{pos}}_0-R\,X^{\text{pos}}_0\|^2 + 0.25\,\|\hat X^{\text{atom}}_0-X^{\text{atom}}_0\|^2 + 0.1\,\|\hat E_0-E_0\|^2 + 0.25\,\textstyle\sum_i(\hat p_i-c_i)^2$
+  \Statex \hfill $R$ is the Kabsch rotation that best aligns the positions
+  \State take a gradient step on $\mathcal L$ and update the EMA weights (decay 0.999)
+\Until{converged}
+\end{algorithmic}
+\end{algorithm}
+
+\section{The paper. Algorithm}
+\label{sec:algo}
+
+\subsection{Sampling with loop guidance}
+The paper states the sampler as \cref{alg:loop} (its Algorithm~2).
+The stems first update their properties from the current structure. The trunk then updates the structure using the new property values.
+Unlike classifier guidance, the guiding signal is itself a diffusion variable that adapts to the structure as it forms.
+
+\begin{algorithm}[htbp]
+\caption{Generating with Twigs and loop guidance, after Algorithm~2 of~\cite{twigs}}
+\label{alg:loop}
+\begin{algorithmic}[1]
+\Require trunk $s_\theta$, stems $s_{\phi_1},\dots,s_{\phi_k}$, targets $y_C$, time grid $T=t_N>\dots>t_0$, step size $\eta$
+\State draw $y_s$ and $y_1,\dots,y_k$ from $\mathcal N(0,I)$
+\For{$t = t_N,\dots,t_0$}
+  \For{$i=1,\dots,k$} \Comment{stems read the current structure}
+    \State $y_i \gets y_i + \tfrac{\eta}{2}\,s_{\phi_i}(y_s, y_i, y_C, t) + \sqrt{\eta}\,z_i$ with $z_i\sim\mathcal N(0,I)$
+  \EndFor
+  \State $y_s \gets y_s + \tfrac{\eta}{2}\,s_\theta(y_s, y_1,\dots,y_k, y_C, t) + \sqrt{\eta}\,z$ with $z\sim\mathcal N(0,I)$ \Comment{trunk reads the new states}
+\EndFor
+\State \Return $y_s$
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{The update the code actually uses.}
+The released code uses ancestral sampling. At each step the network predicts the clean sample, and the next, less noisy state is drawn from the Gaussian distribution of that state given the current state and the prediction.
+For two times $s<t$ on the VP path, let $a=\alpha_t/\alpha_s$ and $v=\sigma_t^2-a^2\sigma_s^2$.
+The Gaussian posterior $q(x_s\mid x_t,x_0)$ then gives the update
+\begin{equation}
+  x_s = A\,x_t + B\,\hat x_0 + C\,\epsilon, \qquad
+  A=\frac{a\,\sigma_s^2}{\sigma_t^2},\quad B=\frac{\alpha_s v}{\sigma_t^2},\quad C=\frac{\sigma_s\sqrt v}{\sigma_t},\qquad \epsilon\sim\mathcal N(0,I).
+  \label{eq:ancestral}
+\end{equation}
+At the last step $\sigma_s=0$, so $A=0$, $B=1$ and $C=0$. The sampler simply returns the prediction $\hat x_0$.
+The same rule is applied to the structure and to every property state, with the network's predictions $\hat G_0$ and $\hat p_0$ in place of $\hat x_0$.
+\Cref{alg:sample} writes this out and \cref{fig:schedule} shows the cosine schedule.
+
+\begin{algorithm}[htbp]
+\caption{Loop-guided sampling, as implemented in the released code}
+\label{alg:sample}
+\begin{algorithmic}[1]
+\Require network $F_\theta$, targets $c$, number of atoms $N$, steps $K=1000$
+\State draw $G_T=(X_T,E_T)$ and $p_T$ from $\mathcal N(0,I)$, and set $\hat G^{\text{sc}}\gets 0$
+\For{$j=K,\dots,1$} with $t=j/K$ and $s=(j-1)/K$
+  \State $(\hat G_0,\hat p_0) \gets F_\theta(G_t,t,c,p_t,\hat G^{\text{sc}})$ \Comment{one network call}
+  \State $G_s \gets A\,G_t + B\,\hat G_0 + C\,\epsilon$ \Comment{structure update, \cref{eq:ancestral}}
+  \State $p_s \gets A\,p_t + B\,\hat p_0 + C\,\epsilon'$ \Comment{property state update, the loop}
+  \State $\hat G^{\text{sc}} \gets \hat G_0$ \Comment{self-conditioning on the last prediction}
+\EndFor
+\State decode $G_0$ into a molecule and check its validity (\cref{fig:pipeline})
+\end{algorithmic}
+\end{algorithm}
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.48\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=5.2cm, xmin=0, xmax=1, ymin=0, ymax=1.05,
+  xlabel={diffusion time $t$}, ylabel={coefficient}, grid=major, grid style={gray!20},
+  legend pos=south west, legend cell align=left]
+  \addplot[trunk, very thick, domain=0:1, samples=60] {cos(deg(pi*x/2))};
+  \addplot[fb, very thick, dashed, domain=0:1, samples=60] {sin(deg(pi*x/2))};
+  \addplot[only marks, mark=*, mark size=1.6pt, black] coordinates {(0.25,0.924) (0.5,0.707) (0.75,0.383)};
+  \node[font=\scriptsize, anchor=south west] at (axis cs:0.25,0.924) {0.92};
+  \node[font=\scriptsize, anchor=north east] at (axis cs:0.5,0.707) {0.71};
+  \node[font=\scriptsize, anchor=south west] at (axis cs:0.75,0.383) {0.38};
+  \legend{signal $\alpha_t$, noise $\sigma_t$}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}{0.48\linewidth}
+\caption{The cosine VP schedule used for QM9, with $\alpha_t\approx\cos(\pi t/2)$ and $\sigma_t\approx\sin(\pi t/2)$. At $t=0.25$ the signal still dominates. At $t=0.5$ signal and noise are equal. At $t=0.75$ the noise dominates. The coefficients $A$, $B$ and $C$ of \cref{eq:ancestral} are computed from these curves at every step.}
+\label{fig:schedule}
+\end{minipage}
+\end{figure}
+
+\subsection{Architecture}
+\label{sec:arch}
+On QM9 the trunk is JODO's Diffusion Graph Transformer (\cref{fig:dgt}).
+It keeps node features of width 256 and edge features of width 64.
+Eight layers each apply graph attention with 16 heads plus 2 extra heads, update the edge features, and update the positions equivariantly.
+Every layer is modulated by a conditioning vector $e$ of width 1024 through adaptive layer norm, $\text{AdaLN}(H,e)=(1+\text{MLP}(e))\cdot\text{LN}(H)+\text{MLP}(e)$.
+The conditioning vector is a sum of three embeddings,
+\begin{equation}
+  e = f_{\text{time}}(t) + f_{\text{target}}(c) + f_{\text{twig}}(p_t).
+  \label{eq:cond}
+\end{equation}
+The last term is the loop. It carries the evolving property state into every trunk layer.
+Each stem is a small head that pools the node features and predicts the clean property $\hat p_{0,i}$ with a small multilayer perceptron (MLP).
+The paper writes the trunk score as $s_\theta=\text{DGT}(y_s,y_i,y_C)+\sum_i\text{PDGT}_i(y_s,y_i,y_C)$ (its Eq.~33), where $\text{PDGT}_i$ is its name for the head of stem $i$. The released code instead feeds the stems back through \cref{eq:cond}.
+Dropout is 0.1 and the model keeps an exponential moving average of its weights.
+For 2D graphs (ZINC250k, Community-small and Enzymes) each stem is a graph convolutional network on node features concatenated with the repeated property value, and the adjacency is co-evolved as in GDSS~\cite{gdss}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, node distance=5mm]
+  \node[tbox, minimum width=22mm] (x) {$X_t$ \ ($N\times9$)};
+  \node[tbox, minimum width=22mm, below=3mm of x] (e) {$E_t$ \ ($N\times N\times2$)};
+  \node[gbox, minimum width=22mm, below=3mm of e] (sc) {$\hat G^{\text{sc}}$ (last pred.)};
+  \node[draw=trunk, thick, rounded corners, fill=trunk!4, minimum width=46mm, minimum height=32mm, right=12mm of e, align=center] (stack) {};
+  \node[font=\small\bfseries, anchor=north] at (stack.north) {DGT layer $\times 8$};
+  \node[tbox, font=\footnotesize, minimum width=40mm, anchor=north] (l1) at ($(stack.north)+(0,-6mm)$) {graph attention, 16+2 heads};
+  \node[tbox, font=\footnotesize, minimum width=40mm, below=1.5mm of l1] (l2) {edge update (width 64)};
+  \node[tbox, font=\footnotesize, minimum width=40mm, below=1.5mm of l2] (l3) {equivariant position update};
+  \node[fbox, font=\footnotesize, minimum width=40mm, below=1.5mm of l3] (l4) {AdaLN$(H,e)$, width 256};
+  \draw[arr] (x.east) -- (stack.west |- x.east);
+  \draw[arr] (e.east) -- (stack.west |- e.east);
+  \draw[arr] (sc.east) -- (stack.west |- sc.east);
+  % conditioning
+  \node[gbox, above=14mm of stack, xshift=-22mm] (ft) {$f_{\text{time}}(t)$};
+  \node[gbox, right=3mm of ft] (fc) {$f_{\text{target}}(c)$};
+  \node[sbox, right=3mm of fc] (fp) {$f_{\text{twig}}(p_t)$};
+  \node[circle, draw, inner sep=1pt, below=5mm of fc] (plus) {$+$};
+  \draw[arr] (ft) -- (plus); \draw[arr] (fc) -- (plus); \draw[arr, fb] (fp) -- (plus);
+  \draw[arr, fb] (plus) -- node[right, font=\footnotesize]{$e$, width 1024} (stack.north);
+  % outputs
+  \node[tbox, right=12mm of stack, yshift=8mm] (ox) {$\hat X_0,\ \hat E_0$};
+  \node[sbox, right=12mm of stack, yshift=-8mm, align=center] (op) {stem heads\\ pool + MLP\\ $\hat p_{0,1},\ \hat p_{0,2}$};
+  \draw[arr] (stack.east |- ox) -- (ox);
+  \draw[arr] (stack.east |- op) -- (op);
+  \draw[arr, stem, dashed, rounded corners] (op.east) -- ++(4mm,0) |- node[pos=0.25, right, font=\footnotesize, text width=16mm]{VP update gives $p_s$} (fp.east);
+\end{tikzpicture}
+\caption{The QM9 network. The structure tensors and the last prediction enter the DGT stack. Time, targets and the evolving property state are embedded and summed into one conditioning vector $e$ that modulates every layer. Stem heads read the trunk features and predict the clean properties. Their VP update closes the loop at the next step.}
+\label{fig:dgt}
+\end{figure}
+
+\subsection{The full system}
+\Cref{fig:pipeline} puts the pieces together.
+Generation starts from noise for a chosen number of atoms. The network is called 1000 times, and each call updates both the structure and the property states.
+The final tensors are decoded. The atom type is the argmax of its channels. A bond exists when its channel exceeds 0.5, and its order is rounded. Charges are rounded and coordinates are un-normalised.
+The molecule is then checked by RDKit for valence and connectivity, and the property predictor scores it.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, node distance=6mm,
+  st/.style={box, minimum height=12mm, text width=20.5mm}]
+  \node[st, gbox] (r) {\textbf{Represent}\\ $X\in\mathbb R^{N\times9}$\\ $E\in\mathbb R^{N\times N\times2}$};
+  \node[st, gbox, right=of r] (n) {\textbf{Start from noise}\\ $G_T$, $p_T\sim\mathcal N(0,I)$};
+  \node[st, tbox, right=of n] (d) {\textbf{Denoise}\\ $F_\theta$ predicts\\ $\hat G_0$ and $\hat p_0$};
+  \node[st, sbox, right=of d] (u) {\textbf{Update}\\ $G_s$ and $p_s$\\ by \cref{eq:ancestral}};
+  \node[st, gbox, right=of u] (dec) {\textbf{Decode}\\ argmax, threshold,\\ round};
+  \node[st, fbox, right=of dec] (v) {\textbf{Validate}\\ RDKit checks,\\ EGNN property};
+  \draw[arr] (r) -- (n); \draw[arr] (n) -- (d); \draw[arr] (d) -- (u); \draw[arr] (u) -- (dec); \draw[arr] (dec) -- (v);
+  \draw[arr, fb, rounded corners] (u.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\footnotesize]{repeat 1000 times. The property state feeds the next call.} (d.south);
+\end{tikzpicture}
+\caption{The full generation pipeline on QM9.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{The paper. Theory and experiments}
+\label{sec:paper-exp}
+
+\subsection{Theory in the paper}
+\label{sec:paper-theory}
+The paper's theory consists of derivations rather than guarantees.
+It derives the reverse SDE for the joint trunk and stem variable (its Appendix A.1) and its conditional version (A.2).
+It obtains the score decomposition \eqref{eq:score} from assumption \eqref{eq:factor}.
+It contrasts the resulting score with those of classifier guidance and CFG (its Table~2).
+It does not state conditions under which the loop provably lowers the property error. It also does not bound the error introduced when \eqref{eq:factor} holds only approximately.
+In words, the theory says three things. The joint distribution splits into one large model for the structure and one small model per property. Each small model only has to learn how its property depends on the structure. The property states then give the trunk a running estimate of what the current structure would score, which it can use to correct itself.
+Our extensions explain, for each system, when such feedback actually helps (\cref{sec:ext-images,sec:ext-video}).
+
+\subsection{What is new and what is reused}
+\Cref{tab:novelty} separates the paper's parts into those it inherits and those it introduces.
+Most of the machinery is borrowed. The contribution is to diffuse the properties and to couple them to the structure at every step.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Novelty ledger. Most components are inherited. The new part is the integration.}
+\label{tab:novelty}
+\begin{tabular}{@{}P{0.27\linewidth}P{0.3\linewidth}P{0.35\linewidth}@{}}
+\toprule
+Component & Source & Role in Twigs \\
+\midrule
+VP SDE and ancestral sampling & DDPM, Score SDE~\cite{ddpm,scoresde} & noising and update rule for every process \\
+Graph transformer backbone & JODO~\cite{jodo} & trunk network on QM9 \\
+Adjacency co-evolution & GDSS~\cite{gdss} & trunk on 2D graphs \\
+Target conditioning & CFG-style embedding~\cite{cfg} & $f_{\text{target}}(c)$ in \cref{eq:cond} \\
+Self-conditioning & JODO & reuse of the last prediction \\
+\midrule
+\textcolor{fb}{Trunk and stem processes} & \textbf{new} & properties become diffusion variables \\
+\textcolor{fb}{Factorised score \eqref{eq:score}} & \textbf{new} & one learned term per property \\
+\textcolor{fb}{Loop guidance} & \textbf{new} & property states guide every structure step \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Experiments reported in the paper}
+The paper evaluates four settings.
+The first is QM9 with one property, namely heat capacity (Cv), dipole moment ($\mu$), polarizability ($\alpha$), the energies of the highest occupied and lowest unoccupied molecular orbitals (HOMO and LUMO), and their gap ($\Delta\epsilon$).
+The second is QM9 with two and with three properties.
+The third is ZINC250k optimisation for five protein targets, scored by docking~\cite{mood}. Docking is a simulation that estimates how strongly a molecule binds a protein. The novel hit ratio is the share of generated molecules that are new, dock better than known binders, and are drug-like and easy to synthesise.
+The fourth uses Community-small (small social-style graphs) and Enzymes (protein graphs), conditioned on graph statistics such as edge density and clustering.
+\Cref{tab:paper} gives the headline numbers, and \cref{fig:paperbars} plots the size of the gains.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Results reported in~\cite{twigs} (Tables 3, 5, 6, 7, 8 and 9), Twigs against the strongest baseline. Lower is better for MAE. Higher is better for docking and hit ratio.}
+\label{tab:paper}
+\resizebox{\linewidth}{!}{\begin{tabular}{@{}llcc@{}}
+\toprule
+Setting & Metric & Best baseline & Twigs \\
+\midrule
+QM9, one property & MAE Cv / $\mu$ / $\alpha$ & JODO 0.581 / 0.628 / 1.42 & \textbf{0.559} / \textbf{0.627} / \textbf{1.36} \\
+ & MAE $\Delta\epsilon$ / HOMO / LUMO (meV) & JODO 335 / 226 / 256 & \textbf{323} / \textbf{225} / \textbf{244} \\
+QM9, two properties & MAE (Cv, $\mu$) & JODO 0.634, 0.716 & \textbf{0.602}, \textbf{0.708} \\
+ & MAE ($\Delta\epsilon$, $\mu$) & JODO 350, 0.752 & \textbf{343}, \textbf{0.740} \\
+ & MAE ($\alpha$, $\mu$) & JODO 1.52, 0.717 & \textbf{1.46}, \textbf{0.712} \\
+QM9, three properties & MAE ($\alpha$, $\mu$, $\Delta\epsilon$) & JODO 2.749, 1.162, 717 & \textbf{2.544}, \textbf{1.094}, \textbf{640} \\
+ZINC250k & top-5\% docking, parp1 / fa7 / 5ht1b / braf / jak2 & MOOD 10.41 / 7.95 / 10.49 / \textbf{10.42} / 9.58 & \textbf{10.45} / \textbf{8.18} / \textbf{10.54} / 10.34 / \textbf{9.68} \\
+ & novel hit ratio (\%) & MOOD 3.40 / 0.43 / 11.87 / \textbf{2.21} / 3.95 & \textbf{3.73} / \textbf{0.90} / \textbf{16.37} / 1.93 / \textbf{5.10} \\
+Community-small & MAE density / clustering / assortativity / transitivity & 2.12 / 10.6 / 16.7 / 8.76 & \textbf{2.07} / \textbf{9.67} / \textbf{15.2} / \textbf{8.35} \\
+Enzymes & MAE density / clustering / assortativity / transitivity & 7.94 / 2.34 / 1.83 / 2.12 & \textbf{7.35} / \textbf{2.23} / \textbf{1.72} / \textbf{2.03} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[t]{0.52\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.4cm, ybar, bar width=7pt, ymin=0, ymax=12.5,
+  ylabel={MAE reduction vs JODO (\%)},
+  symbolic x coords={Cv,mu,alpha,gap,HOMO,LUMO,alpha3,mu3,gap3},
+  xticklabels={Cv,$\mu$,$\alpha$,$\Delta\epsilon$,H,L,$\alpha$,$\mu$,$\Delta\epsilon$},
+  xtick=data, xticklabel style={font=\scriptsize}, nodes near coords, nodes near coords style={font=\scriptsize},
+  enlarge x limits=0.07, grid=major, grid style={gray!20}, legend style={at={(0.5,1.02)}, anchor=south, draw=none, fill=none}, legend columns=2]
+  \addplot[fill=trunk!70, draw=trunk] coordinates {(Cv,3.8) (mu,0.2) (alpha,4.2) (gap,3.6) (HOMO,0.4) (LUMO,4.7)};
+  \addplot[fill=fb!70, draw=fb] coordinates {(alpha3,7.5) (mu3,5.9) (gap3,10.7)};
+  \legend{one property, three properties}
+\end{axis}
+\end{tikzpicture}
+\caption{QM9. H and L are the HOMO and LUMO energies. Gains are small with one property and larger with three.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.46\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.4cm, ybar, bar width=6pt, ymin=0, ymax=18,
+  ylabel={novel hit ratio (\%)},
+  symbolic x coords={parp1,fa7,5ht1b,braf,jak2}, xtick=data,
+  enlarge x limits=0.15, grid=major, grid style={gray!20}, legend style={at={(0.5,1.02)}, anchor=south, draw=none, fill=none}, legend columns=2]
+  \addplot[fill=grey!50, draw=grey] coordinates {(parp1,3.400) (fa7,0.433) (5ht1b,11.873) (braf,2.207) (jak2,3.953)};
+  \addplot[fill=stem!70, draw=stem] coordinates {(parp1,3.733) (fa7,0.900) (5ht1b,16.366) (braf,1.933) (jak2,5.100)};
+  \legend{MOOD, Twigs}
+\end{axis}
+\end{tikzpicture}
+\caption{ZINC250k. Twigs wins on four of five proteins.}
+\end{subfigure}
+\caption{The size of the reported gains. Values are computed from Tables 3, 7 and 9 of the paper.}
+\label{fig:paperbars}
+\end{figure}
+
+\noindent Two observations frame our work.
+First, the QM9 gains over JODO are small. The single-property $\mu$ error improves from 0.628 to 0.627, which is within the reported $\pm0.003$. The largest margins are on ZINC hit ratios, where 5ht1b rises from 11.9\% to 16.4\%.
+Second, the stems add cost. The paper's Table~14 reports inference that takes 42\% longer than MOOD.
+
+%=====================================================================
+\section{Limitations and gaps addressed}
+\label{sec:limits}
+
+\subsection{Limitations}
+The authors acknowledge three limitations in their Section~5. Our reading of the paper and the code adds five more (\cref{tab:limits}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Limitations of Diffusion Twigs. The last column shows where this report or later work responds.}
+\label{tab:limits}
+\begin{tabular}{@{}P{0.03\linewidth}P{0.22\linewidth}P{0.45\linewidth}P{0.20\linewidth}@{}}
+\toprule
+ & Limitation & Why it matters & Response \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Acknowledged by the authors}} \\
+L1 & Conditional independence & \Cref{eq:factor} treats each property separately given the graph. Correlated targets such as HOMO, LUMO and their gap are not linked. & not addressed \\
+L2 & Added cost & Every property adds a stem with its own parameters. Training and inference cost grow with the number of properties. & caching (\cref{sec:cache}) \\
+L3 & Narrow domain & Only molecules and generic graphs are tested. Images, video, materials and other graphs are untested. & images and video (\cref{sec:ext-images,sec:ext-video}) \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Found in our analysis of the model and the code}} \\
+L4 & Continuous relaxation & Atoms and bonds are diffused as real numbers and thresholded at the end. There is no native discrete model. & DeFoG, CoCoGraph (\cref{sec:after}) \\
+L5 & Train and sample mismatch & The twig input is pure noise during training but follows a VP update during sampling. & \texttt{twigs-sde} variant (\cref{sec:repro}) \\
+L6 & Stems can echo the target & The stem heads see $c$, and the molecule's real property is never recomputed inside the loop. A stem can learn to return $c$. & independent evaluator (\cref{sec:repro}) \\
+L7 & No hard constraints & Valence, stability and physical laws are not enforced by the model. & CoCoGraph, validators \\
+L8 & Weak evidence for the loop & Gains are small and uneven. No ablation isolates loop guidance from the extra parameters. & not addressed \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Work after the paper}
+\label{sec:after}
+
+Several 2025 and 2026 papers address the limitations above. We group eight of them into four families (\cref{tab:after}). Several use flow matching~\cite{flowmatching}, a close relative of diffusion that learns a direct path from noise to data and usually needs fewer steps.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Eight later works that bear on Diffusion Twigs, grouped by what they change.}
+\label{tab:after}
+\begin{tabular}{@{}P{0.17\linewidth}P{0.16\linewidth}P{0.47\linewidth}P{0.12\linewidth}@{}}
+\toprule
+Work & Venue & What it does & Limits addressed \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Flow matching for fast conditional generation}} \\
+PropMolFlow~\cite{propmolflow} & arXiv 2025 & Rotation-aware flow matching for property-guided 3D molecules in few steps, with a benchmark for out-of-distribution property targets & L2 \\
+MolGuidance~\cite{molguidance} & arXiv 2025 & Compares CFG and two newer guidance methods on flow matching, and guides the continuous and discrete parts separately & L2, L8 \\
+DeFoG~\cite{defog} & ICML 2025 & Discrete flow matching for graphs. It matches diffusion quality with 5 to 10\% of the sampling steps & L2, L4 \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Reward and guidance}} \\
+Graph-GRPO~\cite{graphgrpo} & ICML 2026 & Reinforcement learning on a graph flow model with a renoise and refine step. It optimises real docking rewards rather than a learned echo of $c$ & L6 \\
+GGDiff~\cite{ggdiff} & NeurIPS 2025 workshop & Guidance without retraining that works with any reward, including rewards that only return a score and give no gradient & L6, L7 \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Validity and generalisation}} \\
+CoCoGraph~\cite{cocograph} & Nat.\ Mach.\ Intell.\ 2026 & Diffusion by edge swaps that preserve valence by construction. All generated molecules are chemically valid & L4, L7 \\
+IC-MOL~\cite{icmol} & AAAI 2026 & Finds the subgraphs that truly determine a property and generates around them, so targets are met even outside the training range & L1 \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Structure and property co-evolution}} \\
+MatterGen-e$^-$~\cite{mattergene} & npj Comput.\ Mater.\ 2026 & Jointly denoises crystal structures and per-atom electronic properties. It is the Twigs idea realised for materials & L3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent The closest successor is MatterGen-e$^-$, which keeps the central idea and moves it to crystals. None of these works revisits loop guidance itself. Our extensions do this, in settings the paper did not test.
+
+\subsection{Gaps we address}
+From the limitations above we take five concrete gaps.
+\textbf{G1}, the feedback is under-specified. Each stem outputs one number per graph, yet the paper's Eq.~33 adds it to scores over coordinates, atom types and bonds. A scalar cannot be added to an $N\times3$ coordinate score without breaking rotation equivariance, the rule that the coordinate score must turn with the molecule, and the code instead feeds the state through \cref{eq:cond}.
+\textbf{G2}, the main text diffuses each property as $y_{i,t}=\alpha_t y_{i,0}+\sigma_t\epsilon$, while the code draws $y_i\sim\mathcal N(0,I)$ (L5).
+\textbf{G3}, implementation defects change the loss (\cref{sec:audit}).
+\textbf{G4}, sampling is expensive (L2).
+\textbf{G5}, there is no account of when the loop helps and no test on large frozen generators (L3, L8).
+The reproduction handles G1 to G3 (\cref{sec:repro}), caching handles G4 (\cref{sec:cache}), and the image and video extensions handle G5 (\cref{sec:ext-images,sec:ext-video}).
+
+
+
+%=====================================================================
+\section{Experiments. Reproducing the paper}
+\label{sec:repro}
+
+\subsection{Scope and strategy}
+We reproduce the QM9 experiment that conditions on $(\alpha,\mu)$ (paper Table~5, last pair of columns).
+It exercises the full method, with two stems, loop guidance and independent property evaluation.
+Training from scratch on the paper's schedule was beyond our budget. We therefore \emph{warm-start} from JODO's published $(\alpha,\mu)$ checkpoint.
+This checkpoint has the same trunk and no stems. We add the stem layers and train the whole model.
+We also built pipelines for the ZINC250k docking and generic graph experiments. They run end to end on small real-data subsets, but we did not train them at paper scale.
+
+\subsection{Experimental setup}
+\Cref{tab:setup} compares our setup with the paper's.
+
+\begin{table}[!h]
+\centering\small
+\caption{Setup of the paper and of our reproduction.}
+\label{tab:setup}
+\begin{tabular}{@{}lP{0.3\linewidth}P{0.47\linewidth}@{}}
+\toprule
+ & Paper & Ours \\
+\midrule
+Initialisation & from scratch & JODO $(\alpha,\mu)$ checkpoint, EMA weights \\
+Training & full schedule & short fine-tune of the whole model \\
+Optimisation & as JODO & Adam, learning rate $2\times10^{-4}$, 5000 warm-up steps, batch 128 with accumulation 2, gradient clipping at 10, EMA 0.999 \\
+Sampling & 1000 steps & 1000 steps \\
+Evaluation & 10{,}000 molecules & 256 molecules, one seed \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Code audit and fixes}
+\label{sec:audit}
+Before training we audited the official release (commit \texttt{4d92605}) line by line against the paper. We found 13 defects, all listed in the audit repository linked on the first page.
+Five of them change results.
+D3 subtracts a stem prediction of shape $[B]$ from targets of shape $[B,1]$. PyTorch silently expands (broadcasts) the result to $[B,B]$, so every prediction is compared with every target in the batch.
+D5 reads the third property as \texttt{context[1,2]} instead of \texttt{context[:,2]}, so all examples share one example's target.
+D6 sums the property loss over the batch but averages the structure loss, so the auxiliary weight grows with batch size.
+D11 makes the discrete noise schedule impossible to build, and D4, D8 and D9 stop single-property models from being built or sampled.
+\noindent The other eight are smaller. They include a twig input that ignores time and property, a possible shortcut in the stem target, a silent switch to a tiny dataset when CUDA is absent, an off-by-one training loop and checkpoints that omit the random state.
+D3 and D5 are the most serious. The property loss \emph{mixes examples within a batch}, so the stems are trained on the wrong targets.
+We fixed all defects and added regression tests. The tests cover one, two and three properties, invariance of the per-example loss to batch order, coordinate equivariance and exact checkpoint resume. There are 46 tests in our reproduction repository, linked on the first page.
+
+\subsection{Reproduction harness}
+The harness works as follows.
+It offers three variants. \texttt{official-fixed} keeps the release's behaviour, with a Gaussian stem input, and fixes every defect. \texttt{twigs-sde} uses the SDE marginal of the main text instead. \texttt{jodo} is the trunk without stems.
+Our reported run uses \texttt{official-fixed}, which is the closest faithful version of the released method.
+JODO's EMA weights are loaded into the trunk. The new stem layers are added, and the twig embedding layer is initialised to zero.
+At step 0 the model therefore computes exactly JODO's output. The harness checks this numerically before training starts.
+Property errors come from the reference EGNN predictors~\cite{jodo}, never from the stems.
+
+
+
+\subsection{Results}
+
+\begin{table}[!h]
+\centering\small
+\caption{QM9 conditioned on polarizability $\alpha$ (bohr$^3$) and dipole moment $\mu$ (D). MAE between the requested and the achieved property, lower is better. Paper rows are from Table~5 of~\cite{twigs}. Right, the quality of our molecules.}
+\label{tab:qm9}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & MAE $\alpha$ & MAE $\mu$ \\
+\midrule
+JODO (paper) & 1.52 & 0.717 \\
+Twigs (paper) & \textbf{1.46} & 0.712 \\
+Twigs (ours) & 1.58 & \textbf{0.683} \\
+\bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Quality (ours) & 3D & 2D \\
+\midrule
+validity & 96.5\% & 96.9\% \\
+molecule stability & 91.8\% & 96.5\% \\
+FCD (lower is better) & 2.29 & 1.54 \\
+uniqueness & \multicolumn{2}{c}{100\%} \\
+novelty & \multicolumn{2}{c}{72.6\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!h]
+\centering
+\begin{minipage}{0.47\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.2cm, ybar, bar width=9pt, ymin=0.9, ymax=1.06,
+  ylabel={MAE relative to JODO (paper)},
+  symbolic x coords={alpha,mu}, xticklabels={$\alpha$,$\mu$}, xtick=data,
+  enlarge x limits=0.5, legend style={at={(0.5,1.02)}, anchor=south, draw=none, fill=none}, legend columns=2, legend cell align=left,
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/.cd, fixed, precision=3},
+  grid=major, grid style={gray!20}, extra y ticks={1}, extra y tick style={grid style={black, thick}}]
+  \addplot[fill=trunk!60, draw=trunk] coordinates {(alpha,0.961) (mu,0.993)};
+  \addplot[fill=fb!60, draw=fb] coordinates {(alpha,1.037) (mu,0.953)};
+  \legend{Twigs (paper), Twigs (ours)}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}{0.49\linewidth}
+\captionof{figure}{Property error relative to JODO's published error. Values below 1 beat JODO. Our $\mu$ error is 4\% below the paper's Twigs. Our $\alpha$ error is 8\% above it.}
+\label{fig:reprobars}
+\end{minipage}
+\end{figure}
+
+\noindent Both of our errors are of the same size as the published values (\cref{tab:qm9,fig:reprobars}). The generated molecules are valid, unique and mostly novel.
+
+\subsection{Discussion}
+We read this as a \emph{close but not exact} reproduction, for four reasons.
+First, we evaluate 256 molecules with one seed, against 10{,}000 in the paper. With 256 samples the standard error of the MAE is several times the paper's $\pm0.01$, so the $\mu$ improvement should not be over-interpreted.
+Second, a warm start is not a full retrain. It starts from the baseline, so it measures what the stems add in a short fine-tune.
+Third, we did not re-evaluate JODO on the same 256 molecules, so we cannot claim an improvement over JODO at our scale.
+Fourth, our run uses the release's Gaussian stem input, so it does not test G2.
+
+%=====================================================================
+\section{Extension 1. Predictive feature caching}
+\label{sec:cache}
+
+\paragraph{Idea.}
+Loop guidance needs fresh stem outputs at every step. The expensive trunk, however, changes slowly between neighbouring steps.
+We therefore run the trunk's block stack only every $D$ steps and \emph{forecast} its features $F$ in between.
+The cheap output heads and the stem heads still run at every step on the forecast features (\cref{fig:cache,alg:cache}).
+This follows predictive caching for molecular geometry generators~\cite{sommer2026}, adapted so that loop guidance stays fresh.
+It needs no retraining. The same checkpoint is used with a faster sampler.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.62cm,y=0.6cm,font=\small]
+  \node[anchor=east] at (-0.4,1) {trunk blocks};
+  \node[anchor=east] at (-0.4,0) {heads and stems};
+  \foreach \i in {0,...,19} {
+    \pgfmathtruncatemacro{\m}{mod(\i,5)}
+    \ifnum\m=0
+      \fill[trunk] (\i,0.7) rectangle ++(0.8,0.6);
+    \else
+      \draw[trunk!70,dashed] (\i,0.7) rectangle ++(0.8,0.6);
+    \fi
+    \fill[stem] (\i,-0.3) rectangle ++(0.8,0.6);
+  }
+  \draw[-{Stealth}] (0,-0.9) -- (20.2,-0.9) node[right] {step};
+  \node[anchor=west] at (0,1.9) {\textcolor{trunk}{$\blacksquare$} computed \quad \textcolor{trunk!70}{$\square$} forecast by \cref{eq:newton} \quad \textcolor{stem}{$\blacksquare$} run at every step};
+\end{tikzpicture}
+\caption{Predictive caching with $D=5$. The trunk blocks run on 20\% of steps and are forecast in between. The heads and stems run at every step, so loop guidance stays exact given the features.}
+\label{fig:cache}
+\end{figure}
+
+\paragraph{Forecasting the features.}
+Let $F_t$ be the trunk features at the last full call, and $F_{t-D}$ and $F_{t-2D}$ those at the two calls before it.
+We need the features at step $t+k$ with $0<k<D$, and we write $s=k/D$ for the fraction of the interval that has passed.
+Both forecast rules use backward differences,
+\begin{equation}
+  \nabla F_t = F_t - F_{t-D}, \qquad \nabla^2 F_t = F_t - 2F_{t-D} + F_{t-2D}.
+\end{equation}
+The first difference measures how fast the features move. The second measures how fast that speed changes, which is the curvature.
+\emph{Degree 0} simply reuses $F_t$.
+
+\emph{Degree 1 is the same in both rules.} The forecast $\hat F_{t+k} = F_t + s\,\nabla F_t$ draws a straight line through the last two cached points and extends it.
+It is exact when the features move along a straight line. When they curve, expanding $F_{t+k}$ and $F_{t-D}$ around $t$ gives the error
+\begin{equation}
+  F_{t+k}-\hat F_{t+k} \approx \tfrac{1}{2}\,s(s+1)\,D^2\,F''(t).
+  \label{eq:err1}
+\end{equation}
+The error grows with the square of the interval. This is why degree 1 works at $D=4$ and $D=5$ but not at $D=8$.
+
+\emph{Degree 2 is where the rules differ.} The Taylor rule of Sommer et al.~\cite{sommer2026} reads the differences as derivatives, $F'\approx\nabla F_t/D$ and $F''\approx\nabla^2F_t/D^2$, and puts them into a Taylor series. Newton's backward-difference formula instead fits the one parabola that passes through the three cached points,
+\begin{equation}
+  \hat F^{\,\text{Taylor}}_{t+k} = F_t + s\,\nabla F_t + \frac{s^2}{2}\,\nabla^2F_t, \qquad
+  \hat F^{\,\text{Newton}}_{t+k} = F_t + s\,\nabla F_t + \frac{s(s+1)}{2}\,\nabla^2F_t .
+  \label{eq:newton}
+\end{equation}
+The only difference is the last coefficient, $s(s+1)/2$ instead of $s^2/2$, so Newton adds the term $\tfrac{s}{2}\nabla^2F_t\approx\tfrac{kD}{2}F''$.
+This term matters because a backward difference is a lagged slope. It measures the slope half an interval in the past, $\nabla F_t/D\approx F'(t)-\tfrac{D}{2}F''(t)$.
+Newton's extra term cancels this lag exactly, and its error falls to the size of $D^3F'''$.
+The Taylor rule keeps the lag. Its error stays at $\tfrac{s}{2}D^2F''$, so its leading error is still of second order in $D$, as for degree 1.
+The published Taylor rule also writes the step as $(-s)^i$, which extrapolates backwards in time for odd $i$. We test it both as published and with the sign corrected.
+
+\Cref{tab:toy,fig:toy} apply the rules to the toy trajectory $F(\tau)=\tau^2$ with $D=1$. The cached values are 0, 1 and 4 at $\tau=0,1,2$, and we forecast $\tau=2.5$, where the true value is 6.25.
+Newton's degree-2 rule is exact because the trajectory is a parabola. The sign-corrected Taylor rule removes only a third of the degree-1 error, as \cref{eq:err1} and the lag argument predict.
+Our unit tests check the same property on random linear and quadratic trajectories.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[b]{0.5\linewidth}
+\centering\small
+\captionof{table}{Forecasts of $F(2.5)=6.25$ from the cached values 0, 1 and 4, with $s=0.5$.}
+\label{tab:toy}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Rule & forecast & error \\
+\midrule
+degree 0, reuse & 4.00 & 2.25 \\
+degree 1 & 5.50 & 0.75 \\
+degree 2, Taylor as published & 2.75 & 3.50 \\
+degree 2, Taylor sign corrected & 5.75 & 0.50 \\
+\textbf{degree 2, Newton} & \textbf{6.25} & \textbf{0} \\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.46\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.6cm, xmin=0, xmax=3, ymin=0, ymax=9.5,
+  xlabel={step $\tau$}, ylabel={feature $F$}, grid=major, grid style={gray!20},
+  legend style={at={(0.02,0.98)}, anchor=north west, font=\scriptsize, fill=white, fill opacity=0.85, text opacity=1}, legend cell align=left]
+  \addplot[black, thick, domain=0:3, samples=40] {x^2};
+  \addplot[grey, thick, dashed, domain=2:3] {4+3*(x-2)};
+  \addplot[fb, thick, dotted, domain=2:3] {4+3*(x-2)+(x-2)^2};
+  \addplot[stem, very thick, dash dot, domain=2:3] {4+4*(x-2)+(x-2)^2};
+  \addplot[only marks, mark=*, mark size=2pt, trunk] coordinates {(0,0) (1,1) (2,4)};
+  \legend{true $\tau^2$, degree 1, Taylor deg.\ 2, Newton deg.\ 2, cached}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}
+\caption{The toy trajectory. Newton's parabola lies on the true curve. The Taylor curve bends too little because it starts from a lagged slope.}
+\label{fig:toy}
+\end{figure}
+
+\begin{algorithm}[htbp]
+\caption{Loop-guided sampling with predictive feature caching}
+\label{alg:cache}
+\begin{algorithmic}[1]
+\Require network split into trunk blocks $B_\theta$ and heads $H_\theta$, interval $D$, forecast degree $m$
+\State keep a history of the last $m+1$ computed trunk features
+\For{$j=K,\dots,1$}
+  \If{$j$ is a multiple of $D$ or the history is short} $F \gets B_\theta(G_t,t,c,p_t)$ and push $F$ to the history
+  \Else\ $F \gets$ Newton forecast of degree $m$ from the history, \cref{eq:newton}
+  \EndIf
+  \State $(\hat G_0,\hat p_0) \gets H_\theta(F)$ \Comment{heads and stems run at every step}
+  \State update $G_s$ and $p_s$ by \cref{eq:ancestral}
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[t]{0.6\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.8cm, xmin=1.1, xmax=2.7, ymin=-0.06, ymax=0.4,
+  xlabel={speed-up}, ylabel={increase in MAE $\alpha$},
+  grid=major, grid style={gray!20}, legend style={at={(0.5,1.03)}, anchor=south, draw=none}, legend columns=3, legend cell align=left,
+  nodes near coords, point meta=explicit symbolic, nodes near coords style={font=\scriptsize, anchor=west}]
+  \addplot[only marks, mark=square*, mark size=2.2pt, grey] coordinates {(1.194,0.0882)[D2] (1.454,0.1928)[D3] (2.074,0.37)[D4] (2.194,0.2917)[D5] (2.575,0.2148)[D8]};
+  \addplot[only marks, mark=*, mark size=2.4pt, stem] coordinates {(1.516,0.1003)[D2] (1.861,-0.0282)[D3] (2.102,0.0868)[D4] (2.282,0.1374)[D5] (2.441,0.2017)[D8]};
+  \addplot[only marks, mark=triangle*, mark size=2.8pt, trunk] coordinates {(1.553,-0.004)[D2] (1.796,0.0945)[D3] (1.595,0.0583)[D4] (1.799,0.1234)[D5] (2.582,0.0907)[D8]};
+  \legend{degree 0 (reuse), degree 1, degree 2}
+\end{axis}
+\end{tikzpicture}
+\caption{Screening sweep with 256 molecules. Labels give $D$.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.37\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.8cm, ybar, bar width=12pt, ymin=1.4, ymax=2.15,
+  ylabel={MAE $\alpha$}, symbolic x coords={T,S,N},
+  xticklabels={{Taylor},{Taylor,\\ sign fixed},{Newton}}, xticklabel style={align=center, font=\scriptsize},
+  xtick=data, enlarge x limits=0.25, nodes near coords, nodes near coords style={font=\scriptsize},
+  grid=major, grid style={gray!20}]
+  \addplot[fill=fb!60, draw=fb] coordinates {(T,2.04) (S,1.81) (N,1.65)};
+\end{axis}
+\end{tikzpicture}
+\caption{Forecast rule at $D=4$, degree 2.}
+\end{subfigure}
+\caption{Caching trade-offs. (a) A forecast (degree 1 or 2) almost always costs less accuracy than plain reuse at the same speed. (b) The Newton rule is clearly more accurate than the published Taylor rule. The matching $\mu$ errors are 0.894, 0.783 and 0.670.}
+\label{fig:cachecharts}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Confirmation runs with 1024 molecules and 1000 steps. The ideal speed-up is the reduction in trunk calls.}
+\label{tab:cache}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Setting & speed-up & ideal & MAE $\alpha$ & MAE $\mu$ & valid & mol.\ stable \\
+\midrule
+no cache & 1.00$\times$ & 1.00 & 1.61 & 0.679 & 96.6\% & 93.1\% \\
+$D{=}4$, degree 1 & 1.65$\times$ & 3.98 & 1.65 & 0.699 & 96.8\% & 93.7\% \\
+\textbf{$D{=}5$, degree 1} & \textbf{2.17$\times$} & 4.98 & 1.66 & 0.711 & 96.5\% & 93.7\% \\
+$D{=}8$, degree 2 & 2.58$\times$ & 7.94 & 1.69 & 0.705 & 88.9\% & 62.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Results.}
+At $D=5$ the trunk runs on 20\% of steps. Sampling is $2.17\times$ faster and validity is unchanged at 96.5\% against 96.6\%. The MAE rises by 3\% for $\alpha$ and 5\% for $\mu$ (\cref{tab:cache}).
+The forecast degree matters (\cref{fig:cachecharts}a). At $D=5$ in the screen, plain reuse raises the $\alpha$ error by 0.29. The degree-1 forecast raises it by only 0.14. On the real model the rules rank as on the toy (\cref{fig:cachecharts}b). At $D=4$ with degree 2, the published Taylor rule gives MAE $\alpha$ 2.04, the sign-corrected rule 1.81 and Newton 1.65.
+At $D=8$ the features no longer move smoothly enough to forecast over eight steps. Validity drops by 8 points and molecule stability falls from 93\% to 62\%. Bond geometry is the first thing to break.
+Realised speed-ups are below the ideal ones because the heads, the stems and the sampler still run at every step.
+A neutrality check confirms that the caching hook itself is harmless. With $D=1$, so that nothing is forecast, outputs differ from uncached sampling by 0.0015. Two identical uncached runs differ by 0.0108.
+
+\paragraph{Why it works.}
+Each sampling step removes only a little noise, so the trunk's features change slowly from one step to the next. Over a few steps they follow a smooth curve, and a low-degree polynomial predicts them well.
+The stems and output heads still run at every step on the forecast features. The property states are therefore updated at every step, and loop guidance is not weakened.
+The forecast fails when the interval is too long for the curve to stay smooth. For degree 1 the error grows with $D^2$ (\cref{eq:err1}).
+Degree 2 can follow curvature, but it also amplifies small irregularities in the cached features, so it did not rescue $D=8$.
+
+%---------------------------------------------------------------------
+%=====================================================================
+\section{Extension 2. SPROUT for images}
+\label{sec:ext-images}
+
+\paragraph{Adaptation.}
+We moved twigs to two large pretrained text-to-image transformers trained with flow matching~\cite{flowmatching}. They are Sana-0.6B~\cite{sana}, which works in a latent space, and PixelDiT-1.3B~\cite{pixeldit}, which works on pixels.
+The trunk is frozen apart from a rank-8 LoRA~\cite{lora}, a small set of low-rank weights added to each layer.
+The twigs are small heads that read the trunk's last-layer features. Their loss does not flow back into the trunk. They predict segmentation, depth and the presence of each of the 133 object classes of COCO, a dataset of everyday photos, and they are trained with $\mathcal L=\mathcal L_{\text{flow}}+0.25\,\mathcal L_{\text{seg}}+\mathcal L_{\text{depth}}+\mathcal L_{\text{pres}}$.
+Evaluation uses 200 held-out COCO~\cite{coco} test images, the same noise for every method and 95\% paired bootstrap intervals. Each hypothesis was written down before its run.
+
+\paragraph{Finding. Only the prompt carries the feedback.}
+The paper-faithful loop injects evolving twig states into the trunk's features. It did not beat the twig heads alone. The mean intersection over union (mIoU) of the layout changed by $-0.006$, and the interval includes 0.
+Feeding back the twig's layout, or even the \emph{true} layout, as a segmentation input was also neutral. Only the text prompt helped.
+For conditional generation, writing the classes of a supplied segmentation map into the prompt raised layout mIoU from 0.352 to 0.481, a gain of 37\%. It also cut the area showing objects that are not in the map from 26.6\% to 20.0\%.
+
+\paragraph{SPROUT, self-prompting through twigs.}
+For generation without a caption, the presence twig reads the trunk at steps 6, 10 and 14 of 20 (\cref{fig:sproutdiag}).
+Each class $c$ is kept with probability $p_c=\sigma(g_\phi(h_t))_c$. The sampled set $S$ becomes the prompt for the remaining steps, Generation then uses CFG with scale 3 on this prompt, $v = v_\varnothing + 3\,(v_S - v_\varnothing)$, where $v$ is the model's predicted velocity with an empty prompt or with $S$. The \emph{sampled} read keeps each class at random with probability $p_c$. The \emph{threshold} read keeps every class with $p_c>0.5$.
+The twig names what the generator has already started to draw. The prompt then makes the generator commit to it.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, node distance=5mm]
+  \node[gbox] (z) {noise};
+  \node[tbox, right=of z, text width=26mm] (t1) {frozen generator\\ steps 1 to 5,\\ empty prompt};
+  \node[sbox, right=of t1, text width=24mm] (tw) {presence twig\\ reads features\\ $p_c=\sigma(g_\phi(h_t))_c$};
+  \node[fbox, right=of tw, text width=27mm] (pr) {sample set $S$\\ prompt ``a photo\\ containing bed, lamp''};
+  \node[tbox, right=of pr, text width=22mm] (t2) {generator continues\\ with CFG on $S$};
+  \draw[arr] (z) -- (t1); \draw[arr] (t1) -- (tw); \draw[arr] (tw) -- (pr); \draw[arr] (pr) -- (t2);
+  \draw[arr, fb, rounded corners] (t2.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\footnotesize]{read again at steps 10 and 14} (tw.south);
+\end{tikzpicture}
+\caption{SPROUT. The twig's reading of the generator's own features is turned into a prompt, the one channel a frozen generator obeys strongly.}
+\label{fig:sproutdiag}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Generation without a caption on 200 COCO test images. KID ($\times100$) and unrecognisable area are lower-is-better. VLM legibility (1 to 5) and CLIP-IQA are higher-is-better. \sig\ marks a 95\% paired interval against no loop that excludes 0.}
+\label{tab:sprout}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+ & & KID & Legibility & IQA & Unrecog. \\
+\midrule
+\multirow{4}{*}{Sana} & no loop & 3.86 & 3.06 & 0.798 & 0.337 \\
+ & SPROUT, sampled read & 2.68 & \textbf{3.46}\sig & \textbf{0.863}\sig & 0.256\sig \\
+ & SPROUT, threshold 0.5 & \textbf{1.63} & 3.42\sig & 0.825\sig & \textbf{0.130}\sig \\
+ & shuffled list (control) & 3.36 & 3.36\sig & -- & -- \\
+\midrule
+\multirow{4}{*}{PixelDiT} & no loop & 5.47 & 2.88 & 0.749 & 0.311 \\
+ & SPROUT, sampled read & 3.64 & 3.10\sig & \textbf{0.811}\sig & 0.260\sig \\
+ & PAG~\cite{pag}, $s{=}0.25$ & 2.99 & 2.98 & 0.687 & 0.261 \\
+ & PAG + SPROUT & \textbf{2.96} & \textbf{3.21} & 0.750 & \textbf{0.191} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent \Cref{tab:sprout} uses four measures. Kernel Inception Distance (KID) measures how far generated images are from real ones. Legibility is a vision-language model's 1 to 5 rating of how recognisable the scene is. CLIP-IQA is an automatic image-quality score. Unrecognisable area is the share of pixels that a segmentation model cannot assign to any class.
+SPROUT improves both generators with the same read (\cref{tab:sprout,fig:sprout}). It lowers KID by 31\% on Sana and by 33\% on PixelDiT.
+A shuffled list, taken from another image's twig, also raises legibility, because any coherent prompt helps the model commit. Only the twig's \emph{own} list improves realism (KID 2.68 against 3.36).
+SPROUT also stacks with perturbed-attention guidance (PAG). On top of PAG it adds $+0.23$ legibility, with interval $[0.15, 0.32]$. Smoothed energy guidance~\cite{seg} gave no gain (KID 5.55).
+
+\paragraph{Why it works.}
+A twig that reads the trunk's own features cannot tell the trunk anything new, because whatever it predicts is already contained in those features.
+Feeding the prediction back into the same features therefore adds no information. This is why the paper-faithful loop was neutral.
+Feedback can still help when it reaches the generator through a channel that the generator follows strongly. For a frozen text-to-image model that channel is the prompt, which it was trained to obey.
+The twig turns a vague early layout into a short list of objects. The prompt then pushes the generator to finish those objects instead of leaving them ambiguous.
+The same reasoning explains why the original Twigs work on molecules. There the trunk and stems are trained together, so the trunk learns to obey its property input.
+
+\begin{figure}[htbp]
+\centering\small
+\setlength{\tabcolsep}{1pt}
+\newcommand{\simg}[1]{\includegraphics[width=0.15\linewidth]{figs/sprout/#1.jpg}}
+\begin{tabular}{cc@{\hspace{8pt}}cc@{\hspace{8pt}}cc}
+no loop & SPROUT & no loop & SPROUT & no loop & SPROUT \\
+\simg{329041_base} & \simg{329041_sprout} & \simg{566282_base} & \simg{566282_sprout} & \simg{353027_base} & \simg{353027_sprout} \\[1pt]
+\multicolumn{2}{P{0.3\linewidth}}{\centering\footnotesize\texttt{bird, tree}} &
+\multicolumn{2}{P{0.3\linewidth}}{\centering\footnotesize\texttt{sky, sea, surfboard, person, grass, mountain, tree}} &
+\multicolumn{2}{P{0.3\linewidth}}{\centering\footnotesize\texttt{sky, tree, building, person, fence, wall, grass, giraffe, tennis racket, net, playingfield, dirt}} \\[10pt]
+no loop & SPROUT & no loop & SPROUT & no loop & SPROUT \\
+\simg{565877_base} & \simg{565877_sprout} & \simg{50006_base} & \simg{50006_sprout} & \simg{80932_base} & \simg{80932_sprout} \\[1pt]
+\multicolumn{2}{P{0.3\linewidth}}{\centering\footnotesize\texttt{person, building, wall, tree, road, sky, pavement, truck, car, window}} &
+\multicolumn{2}{P{0.3\linewidth}}{\centering\footnotesize\texttt{sky, tree, person, grass}} &
+\multicolumn{2}{P{0.3\linewidth}}{\centering\footnotesize\texttt{tree, grass, sky, road, person, pavement, dirt}} \\
+\end{tabular}
+\caption{SPROUT on Sana with no caption. Each pair starts from the same noise. The left image is the generator alone with an empty prompt. The right image is SPROUT with the threshold read. Its prompt is ``a photo containing'' followed by the classes printed under the pair, which is the twig's final list after its reads at steps 6, 10 and 14. A smeared shape becomes a bird, a melted figure becomes a surfer, and a cluttered scene becomes a giraffe at a fence. A distorted shop front becomes a street, a painted landscape becomes a park, and blurred trees gain a clear road. These pairs were chosen to show clear gains. \Cref{tab:sprout} gives the averages over 200 images.}
+\label{fig:sprout}
+\end{figure}
+
+%---------------------------------------------------------------------
+%=====================================================================
+\section{Extension 3. SPROUT-R for video}
+\label{sec:ext-video}
+
+\paragraph{Task and baseline.}
+Given a frame and a sentence that describes a change, such as ``the dog moves to the left'', the model must produce the next frame.
+Our baseline editor \textbf{W1} is the video generation and editing model Wan~2.1 VACE-1.3B~\cite{wan,vace}, with a rank-32 LoRA trained on pairs of consecutive frames from clips with a static camera. It samples with separate guidance on the source frame and on the change, in the style of InstructPix2Pix~\cite{instructpix2pix}.
+We test on 113 text edits from YouTube-VOS~\cite{ytvos} and 96 from DAVIS~\cite{davis}, two video datasets with object masks. The DAVIS videos were never used for training or selection.
+We report five measures. Mask IoU is the overlap of the edited object with its real next position. PSNR and LPIPS compare the output with the real next frame at the pixel and perceptual level. Identity is the similarity of DINOv2~\cite{dinov2} features of the object, which checks that it still looks the same. Edit done is the verdict of the vision-language model Qwen2.5-VL~\cite{qwenvl} on whether the edit happened.
+W1's main failure is placement. It leaves the object in place or moves it to the wrong spot.
+
+\paragraph{Observation. The editor commits early.}
+A silhouette twig is a small network that predicts, for every pixel, the probability that the object will be there in the next frame. It can predict where the object should go.
+Feeding its mask in mid-trajectory changes nothing. Even the \emph{true} mask given at steps 4 to 14 of 25 adds only $+0.011$ to $+0.015$ mask IoU.
+The same true mask supplied \emph{from step 0} gives $+0.171$\sig\ mask IoU and $+2.0$\,dB PSNR. Feedback must reach the editor before it commits.
+
+\paragraph{Method.}
+SPROUT-R (\cref{fig:sproutr,alg:sproutr}) spends one sampling step to read the twig. It then restarts from the same noise with the twig's silhouette supplied as a mask from step 0. The total cost is about 1.04 normal runs.
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Read early and train noisy.} The twig is a small convolutional network. FiLM layers~\cite{film} scale and shift its features according to the edit text and, when available, a pose skeleton of the object. It is trained only at $t\in[0.8,1]$. After one step the frame is almost pure noise, so the twig must \emph{predict} the target rather than copy it. A twig trained at all noise levels and read late copies the editor's own wrong output. It gives $+0.015$ mask IoU, which is not significant.
+\item \textbf{Push the read.} An unsure twig leans towards ``the object stays''. Thresholding at $\tfrac12$ gives a mask that overlaps the source silhouette by 0.78, against 0.59 for real targets. We push the read away from the source mask, as CFG does with ``stay'' as the null prediction, $\hat m = \indic[p+\lambda(p-m_{\text{src}})>\tfrac12]$.
+\item \textbf{Gate.} If the twig's raw read predicts a move, measured as IoU below 0.85 with the source mask, the restart uses $\lambda=3$ plus motion guidance, an extra CFG-style term that pushes the output away from a version in which the object stays. Otherwise it uses $\lambda=0.5$. The threshold was fixed in an earlier experiment.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, node distance=6mm]
+  \node[gbox, text width=17mm] (in) {source frame\\ edit text\\ noise $z$};
+  \node[tbox, right=of in, text width=19mm] (p1) {\textbf{pass 1}\\ one editor step};
+  \node[sbox, right=of p1, text width=20mm] (tw) {silhouette twig\\ $p$ per pixel};
+  \node[gbox, right=of tw, text width=20mm] (gt) {gate\\ moves? $\lambda=3$\\ stays? $\lambda=0.5$};
+  \node[fbox, right=of gt, text width=21mm] (pu) {pushed read\\ $\hat m$};
+  \node[tbox, right=of pu, text width=22mm] (p2) {\textbf{pass 2}\\ same noise $z$,\\ mask from step 0};
+  \draw[arr] (in) -- (p1); \draw[arr] (p1) -- node[above, font=\scriptsize]{$\hat x_0$} (tw); \draw[arr] (tw) -- (gt); \draw[arr] (gt) -- (pu); \draw[arr] (pu) -- (p2);
+  \draw[arr, grey, rounded corners] (in.south) -- ++(0,-6mm) -| node[pos=0.25, below, font=\footnotesize]{same noise reused} (p2.south);
+\end{tikzpicture}
+\caption{SPROUT-R. A one-step pass lets the twig predict where the object should go. The edit is then restarted with that silhouette, before the editor can commit to the wrong layout.}
+\label{fig:sproutr}
+\end{figure}
+
+\begin{algorithm}[htbp]
+\caption{SPROUT-R, the twig-gated restart}
+\label{alg:sproutr}
+\begin{algorithmic}[1]
+\Require editor $E$, silhouette twig $T$, source frame $x_{\text{src}}$ with mask $m_{\text{src}}$, edit text $c$, noise $z$
+\State $\hat x_0 \gets E.\textsc{Step}(z, x_{\text{src}}, c)$ \Comment{pass 1, a single step}
+\State $p \gets T(\hat x_0, m_{\text{src}}, c)$ \Comment{probability of the object at each pixel}
+\If{$\mathrm{IoU}(\indic[p>\tfrac12], m_{\text{src}}) < 0.85$} set $\lambda\gets 3$ and turn motion guidance on \Else\ set $\lambda\gets 0.5$ \EndIf
+\State $\hat m \gets \indic[\,p+\lambda(p-m_{\text{src}})>\tfrac12\,]$ \Comment{pushed read}
+\State \Return $E.\textsc{Sample}(z, x_{\text{src}}, c, \text{mask}=\hat m)$ \Comment{pass 2, same noise, mask from step 0}
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[htbp]
+\centering\small
+\caption{SPROUT-R (gated) minus W1 on text edits. Confirmation run with unseen noise and 95\% paired bootstrap intervals. \sig\ marks an interval that excludes 0. Edit done is the judge's rate for SPROUT-R against W1. Real next frames score 0.973 on YouTube-VOS and 0.927 on DAVIS.}
+\label{tab:video}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & mask IoU & PSNR (dB) & LPIPS & identity & edit done \\
+\midrule
+YouTube-VOS ($n{=}113$) & $+0.036$\sig\ {\footnotesize[.013,.059]} & $+0.26$\sig & $-0.010$\sig & $+0.008$ & 0.947 vs 0.938 \\
+DAVIS, unseen ($n{=}96$) & $+0.044$\sig\ {\footnotesize[.024,.066]} & $+0.25$\sig & $-0.005$\sig & $+0.019$ & 0.781 vs 0.771 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Results.}
+In the confirmation run (\cref{tab:video}), whose test was fixed in advance and whose noise was never used during development, SPROUT-R improves placement, PSNR and LPIPS on both datasets. Identity and edit completion do not drop.
+\Cref{fig:video} shows one edit end to end and the gain on every clip.
+An ablation on the same noise as W1 shows why each part is needed.
+A gentle push everywhere gives the largest fidelity gain but completes fewer edits (DAVIS 0.708 against 0.760).
+A strong push with motion guidance everywhere completes edits but gives up PSNR and identity.
+The gate keeps the placement gains and brings completion level with W1 or above it.
+Two controls show that pass 2 follows the twig. A deliberately shifted silhouette lowers mask IoU by 0.082\sig. The true silhouette raises it by 0.171\sig.
+\Cref{fig:videocharts}a and b show the $\lambda$ sweep. Raising $\lambda$ lowers the read's overlap with the source as intended. The mask IoU gain stays between $+0.053$ and $+0.065$ on YouTube-VOS and between $+0.038$ and $+0.045$ on DAVIS.
+
+\paragraph{Why it works.}
+The editor decides the layout in its first few steps. After that, new guidance can change details but not where the object is. This is why a mask fed in mid-trajectory barely helps, while the same mask from step 0 helps a lot.
+The restart moves the twig's prediction to the start of sampling. It is one round of alternating sampling, first the mask given the frame and then the frame given the mask.
+Such a round improves placement when the twig's mask is better than the first pass, even after allowing for the editor following a given mask only about 89\% of the time.
+A twig read late only copies the first pass, so it cannot meet this condition. A twig trained on noisy inputs must predict the target, so it can.
+The pushed read handles uncertainty. When the twig is unsure, a plain threshold keeps the object where it was. Raising $\lambda$ treats a missed move as worse than a wrong one. With $\lambda=0.5$ a missed move counts twice as much, and with $\lambda=3$ seven times as much.
+The gate uses the strong setting only when the twig already predicts a move, so edits that should stay put are not disturbed.
+
+\paragraph{The twig also picks the starting noise.}
+Pass 1 costs one step. We therefore draw four noises, read the twig on each, and keep the most confident one, with $\mathrm{conf}(z)=\frac{1}{|R|}\sum_{j\in R}|2p_j-1|$. Here $R$ is the set of pixels where the source mask or any of the four reads places the object. The score is 1 when every such pixel is read as surely object or surely background.
+On YouTube-VOS this raises identity from 0.792 to 0.823, mask IoU from 0.405 to 0.417 and edit completion from 0.912 to 0.938 (\cref{fig:videocharts}c).
+A random pick among the four gives 0.795 identity, so the gain comes from the twig's choice. The twig pick beats the random pick by $+0.027$ identity, with interval $[0.011, 0.045]$.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[t]{0.32\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.2cm, xmin=-0.2, xmax=3.2, ymin=0.5, ymax=0.82,
+  xlabel={$\lambda$}, ylabel={overlap with source}, grid=major, grid style={gray!20},
+  legend style={at={(0.5,1.02)}, anchor=south, draw=none, fill=none, font=\scriptsize}, legend columns=3]
+  \addplot[trunk, thick, mark=*] coordinates {(0,.778) (0.5,.722) (1,.685) (2,.631) (3,.592)};
+  \addplot[fb, thick, mark=square*] coordinates {(0,.759) (0.5,.700) (1,.658) (2,.601) (3,.562)};
+  \addplot[grey, dashed, domain=-0.2:3.2] {0.59};
+  \legend{YT, DAVIS, real}
+\end{axis}
+\end{tikzpicture}
+\caption{The read moves away from ``stay''.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.2cm, xmin=-0.2, xmax=3.2, ymin=0.6, ymax=0.95,
+  xlabel={$\lambda$}, ylabel={edit done}, grid=major, grid style={gray!20},
+  legend style={at={(0.5,1.02)}, anchor=south, draw=none, fill=none, font=\scriptsize}, legend columns=2]
+  \addplot[trunk, thick, mark=*] coordinates {(0,.894) (0.5,.912) (1,.903) (2,.903) (3,.903)};
+  \addplot[fb, thick, mark=square*] coordinates {(0,.656) (0.5,.708) (1,.740) (2,.688) (3,.740)};
+  \legend{YT, DAVIS}
+\end{axis}
+\end{tikzpicture}
+\caption{Completion rises with $\lambda$ on DAVIS.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.32\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\linewidth, height=4.2cm, ybar, bar width=10pt, ymin=0.76, ymax=0.835,
+  ylabel={identity}, symbolic x coords={one,rand,avg,pick},
+  xticklabels={{one\\ noise},{random\\ of 4},{mean\\ map},{twig\\ pick}}, xticklabel style={align=center, font=\scriptsize},
+  xtick=data, enlarge x limits=0.18, nodes near coords, nodes near coords style={font=\scriptsize},
+  grid=major, grid style={gray!20}]
+  \addplot[fill=stem!60, draw=stem] coordinates {(one,0.792) (rand,0.795) (avg,0.776) (pick,0.823)};
+\end{axis}
+\end{tikzpicture}
+\caption{Twig-picked noise (YT).}
+\end{subfigure}
+\caption{SPROUT-R analysis. (a, b) The $\lambda$ sweep with a fixed $\lambda$ and no gate. The dashed line (real) is the overlap of real targets with the source. (c) Choosing among four noises by twig confidence beats a random choice.}
+\label{fig:videocharts}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}[b]{0.735\linewidth}
+\centering\small
+\setlength{\tabcolsep}{1pt}
+\newcommand{\vimg}[1]{\includegraphics[width=0.24\linewidth]{figs/video/dog_#1.jpg}}
+\begin{tabular}{cccc}
+input frame & real next frame & W1, no twig & SPROUT-R \\
+\vimg{src} & \vimg{tgt} & \vimg{w1} & \vimg{sproutr} \\[1pt]
+\multicolumn{2}{c}{\footnotesize edit text \texttt{the object changes its pose}} & \footnotesize mask IoU 0.11 & \footnotesize mask IoU 0.59 \\
+\end{tabular}
+\caption{One unseen DAVIS edit, from input to output.}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.25\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=1.02\linewidth, height=4.1cm, xmin=0, xmax=100, ymin=-0.45, ymax=0.6,
+  xlabel={clips, sorted (\%)}, ylabel={$\Delta$ mask IoU}, ylabel style={yshift=-4pt}, xlabel style={font=\scriptsize}, ylabel style={font=\scriptsize},
+  ticklabel style={font=\scriptsize}, grid=major, grid style={gray!20},
+  legend style={at={(0.5,1.02)}, anchor=south, draw=none, fill=none, font=\scriptsize}, legend columns=2]
+  \addplot[trunk, thick] coordinates {(0.4,0.519) (1.3,0.463) (2.2,0.415) (3.1,0.339) (4.0,0.290) (4.9,0.266) (5.8,0.181) (6.6,0.179) (7.5,0.169) (8.4,0.169) (9.3,0.165) (10.2,0.164) (11.1,0.160) (11.9,0.155) (12.8,0.152) (13.7,0.145) (14.6,0.138) (15.5,0.136) (16.4,0.126) (17.3,0.113) (18.1,0.109) (19.0,0.108) (19.9,0.107) (20.8,0.103) (21.7,0.097) (22.6,0.096) (23.5,0.092) (24.3,0.091) (25.2,0.090) (26.1,0.089) (27.0,0.083) (27.9,0.083) (28.8,0.083) (29.6,0.070) (30.5,0.064) (31.4,0.061) (32.3,0.059) (33.2,0.059) (34.1,0.058) (35.0,0.055) (35.8,0.054) (36.7,0.051) (37.6,0.040) (38.5,0.039) (39.4,0.038) (40.3,0.037) (41.2,0.036) (42.0,0.032) (42.9,0.032) (43.8,0.031) (44.7,0.030) (45.6,0.027) (46.5,0.022) (47.3,0.020) (48.2,0.014) (49.1,0.014) (50.0,0.013) (50.9,0.011) (51.8,0.009) (52.7,0.008) (53.5,0.008) (54.4,0.007) (55.3,0.007) (56.2,0.005) (57.1,0.002) (58.0,0.002) (58.8,0.001) (59.7,0.001) (60.6,0.000) (61.5,0.000) (62.4,0.000) (63.3,-0.000) (64.2,-0.000) (65.0,-0.000) (65.9,-0.001) (66.8,-0.001) (67.7,-0.001) (68.6,-0.002) (69.5,-0.003) (70.4,-0.004) (71.2,-0.004) (72.1,-0.004) (73.0,-0.004) (73.9,-0.005) (74.8,-0.006) (75.7,-0.006) (76.5,-0.007) (77.4,-0.008) (78.3,-0.008) (79.2,-0.013) (80.1,-0.022) (81.0,-0.024) (81.9,-0.025) (82.7,-0.028) (83.6,-0.030) (84.5,-0.031) (85.4,-0.035) (86.3,-0.046) (87.2,-0.049) (88.1,-0.050) (88.9,-0.050) (89.8,-0.080) (90.7,-0.090) (91.6,-0.093) (92.5,-0.094) (93.4,-0.107) (94.2,-0.138) (95.1,-0.191) (96.0,-0.200) (96.9,-0.254) (97.8,-0.267) (98.7,-0.279) (99.6,-0.414)};
+  \addplot[fb, thick] coordinates {(0.5,0.552) (1.6,0.411) (2.6,0.330) (3.6,0.281) (4.7,0.257) (5.7,0.255) (6.8,0.231) (7.8,0.196) (8.9,0.184) (9.9,0.183) (10.9,0.172) (12.0,0.167) (13.0,0.166) (14.1,0.161) (15.1,0.161) (16.1,0.151) (17.2,0.149) (18.2,0.113) (19.3,0.102) (20.3,0.101) (21.4,0.099) (22.4,0.099) (23.4,0.089) (24.5,0.085) (25.5,0.082) (26.6,0.077) (27.6,0.052) (28.6,0.052) (29.7,0.047) (30.7,0.038) (31.8,0.033) (32.8,0.027) (33.9,0.027) (34.9,0.026) (35.9,0.025) (37.0,0.020) (38.0,0.019) (39.1,0.018) (40.1,0.013) (41.1,0.011) (42.2,0.011) (43.2,0.011) (44.3,0.010) (45.3,0.008) (46.4,0.007) (47.4,0.005) (48.4,0.004) (49.5,0.004) (50.5,0.003) (51.6,0.002) (52.6,0.002) (53.6,0.002) (54.7,0.002) (55.7,-0.000) (56.8,-0.001) (57.8,-0.001) (58.9,-0.001) (59.9,-0.001) (60.9,-0.001) (62.0,-0.001) (63.0,-0.003) (64.1,-0.004) (65.1,-0.004) (66.1,-0.005) (67.2,-0.006) (68.2,-0.007) (69.3,-0.007) (70.3,-0.007) (71.4,-0.008) (72.4,-0.008) (73.4,-0.008) (74.5,-0.008) (75.5,-0.009) (76.6,-0.009) (77.6,-0.012) (78.6,-0.013) (79.7,-0.013) (80.7,-0.014) (81.8,-0.017) (82.8,-0.020) (83.9,-0.020) (84.9,-0.025) (85.9,-0.032) (87.0,-0.033) (88.0,-0.038) (89.1,-0.043) (90.1,-0.045) (91.1,-0.045) (92.2,-0.048) (93.2,-0.055) (94.3,-0.061) (95.3,-0.063) (96.4,-0.074) (97.4,-0.079) (98.4,-0.108) (99.5,-0.119)};
+  \addplot[black, thin, domain=0:100] {0};
+  \legend{YT, DAVIS}
+\end{axis}
+\end{tikzpicture}
+\caption{Gain over W1 per clip.}
+\end{subfigure}
+\caption{SPROUT-R on video. (a) The editor receives the input frame and the edit text. It never sees the real next frame, which is shown only as the reference. SPROUT-R reads the twig after one step and restarts with the twig's silhouette, here with the plain $\lambda=0.5$ read. Mask IoU with the real dog rises from 0.11 to 0.59 and identity from 0.80 to 0.85. (b) Gated SPROUT-R minus W1 for every clip of the confirmation run, sorted from best to worst. With a margin of 0.05 it wins on 42 YouTube-VOS clips and loses on 13. On DAVIS it wins on 28 and loses on 7.}
+\label{fig:video}
+\end{figure}
+
+%=====================================================================
+\section{New algorithms and results}
+\label{sec:new}
+\Cref{tab:new} collects what this project adds to the paper.
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Summary of new algorithms and new experimental results.}
+\label{tab:new}
+\begin{tabular}{@{}P{0.115\linewidth}P{0.26\linewidth}P{0.27\linewidth}P{0.275\linewidth}@{}}
+\toprule
+Part & New algorithm & Main result & Why it works \\
+\midrule
+Reproduction & fixed loss, warm start with a parity check (\cref{sec:repro}) & MAE $\alpha$ 1.58 and $\mu$ 0.683, validity 96.5\% & defects D3 and D5 no longer mix examples \\
+Caching & Newton forecast of trunk features (\cref{alg:cache}) & $2.17\times$ faster at $D=5$, validity unchanged & features move smoothly and the stems still run at every step \\
+SPROUT & twig class list used as the prompt (\cref{fig:sproutdiag}) & KID down 31\% on Sana and 33\% on PixelDiT & the prompt is the channel a frozen generator obeys \\
+SPROUT-R & one-step read, pushed read, gate and restart (\cref{alg:sproutr}) & mask IoU $+0.036$ on YouTube-VOS and $+0.044$ on unseen DAVIS & the editor commits early, and the restart supplies the mask from step 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{One principle across settings.}
+A twig helps only through a channel the model already obeys strongly, and only before the model commits.
+In the original Twigs that channel is the trunk's conditioning vector, trained jointly with the stems.
+For frozen generators it is the prompt (SPROUT) or a mask supplied from the first step (SPROUT-R).
+Caching works because the trunk's features evolve smoothly while the stems stay exact.
+
+\paragraph{Limitations of our work.}
+The evaluation sets are small (256 molecules, 200 images, 96 to 113 clips) and every model was trained once.
+The QM9 run is a warm start and was not compared with JODO at the same sample size.
+Edit completion relies on a VLM judge.
+On video, the gated policy's PSNR gain of $+0.25$\,dB is about half that of the gentle push alone.
+
+%=====================================================================
+\section{Conclusion}
+Diffusion Twigs make properties into diffusion variables that guide the structure at every step.
+We audited its released code and reproduced its QM9 two-property result within the published range, after fixing defects that mixed examples in the property loss.
+Predictive feature caching with a Newton forecast makes its sampler $2.17\times$ faster without hurting validity.
+Moving twigs to large frozen generators showed that the paper's feature-level loop does not transfer. The idea does transfer once the twig's prediction is routed through a channel the generator obeys, before it commits.
+This gives SPROUT for images and SPROUT-R for video, both confirmed on held-out data.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+%=====================================================================
+\end{document}
